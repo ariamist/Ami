@@ -55,6 +55,7 @@
       <div class="nav"><svg><use href="#server"/></svg>连接服务</div>
     </div>
     <div class="bottom">
+      <button class="nav" id="settings" hidden><svg><use href="#spark"/></svg>模型供应商</button>
       <button class="nav" id="appearance"><svg><use href="#theme"/></svg>外观<span id="themeName"></span></button>
       <div class="row account">
         <span class="server"><svg><use href="#server"/></svg></span>
@@ -90,7 +91,7 @@
           <button type="submit" class="circle" title="连接" aria-label="连接"><svg><use href="#arrow"/></svg></button>
         </div>
         <p id="error" role="alert"></p>
-        <p class="hint">可使用服务令牌或只读令牌，刷新页面后需重新连接。</p>
+        <p class="hint">首次配置请使用管理令牌，刷新页面后需重新连接。</p>
       </form>
     </div>
     <div id="dashboard" hidden>
@@ -118,16 +119,48 @@
       </div>
       <footer>
         <div id="notice" role="status"></div>
+        <div id="setup" class="row readonly" hidden>
+          <button class="primary" id="setupButton">配置模型供应商</button>
+          <span id="awaitAdmin">请联系管理员配置模型供应商</span>
+        </div>
         <form id="composer" hidden>
           <textarea id="draft" rows="1" placeholder="向 Ami 委派一个独立任务" aria-label="任务内容"></textarea>
           <div class="row toolbar">
-            <svg><use href="#server"/></svg><span id="mode"></span>
-            <button class="circle" type="submit" title="发送任务" aria-label="发送任务" disabled><svg><use href="#arrow"/></svg></button>
+            <svg><use href="#server"/></svg><button id="mode" type="button"></button>
+            <button id="send" class="circle" type="submit" title="发送任务" aria-label="发送任务" disabled><svg><use href="#arrow"/></svg></button>
           </div>
         </form>
         <div class="row readonly" id="readonly" hidden><svg><use href="#lock"/></svg>只读模式 · 在 Ariamist 中委派任务</div>
       </footer>
     </div>
   </main>
+  <dialog id="providers" aria-labelledby="settingsTitle">
+    <div class="row settingsHead">
+      <svg><use href="#spark"/></svg><h2 id="settingsTitle">模型供应商</h2>
+      <button id="closeSettings" aria-label="关闭设置"><svg><path d="M4 4l10 10M14 4 4 14"/></svg></button>
+    </div>
+    <div class="settingsBody">
+      <nav id="accounts" aria-label="切换或添加供应商"></nav>
+      <form id="providerForm" autocomplete="off">
+        <div class="row"><h2 id="editorTitle">添加供应商</h2><span id="protocol">Chat Completions</span></div>
+        <label>显示名称<input id="providerName" required maxlength="64" placeholder="例如 我的自建模型"></label>
+        <label>API 根地址<input id="baseUrl" type="url" required maxlength="2048" spellcheck="false" placeholder="https://api.example.com/v1"></label>
+        <label>API 密钥<input id="apiKey" type="password" autocomplete="new-password" maxlength="4096" spellcheck="false"></label>
+        <label id="clearRow" hidden><input id="clearKey" type="checkbox">清除已保存的密钥</label>
+        <label for="modelId">模型 ID</label>
+        <div class="row">
+          <input id="modelId" required maxlength="256" spellcheck="false" placeholder="手动填写或获取列表">
+          <button type="button" class="secondary" id="fetchModels">获取模型</button>
+        </div>
+        <select id="modelList" aria-label="可用模型" hidden></select>
+        <p id="feedback" role="status"></p>
+        <div class="row settingsActions">
+          <button type="button" id="deleteProvider" hidden>删除</button>
+          <button type="button" class="secondary" id="testModel">测试连接</button>
+          <button type="submit" class="primary" id="saveProvider">保存并启用</button>
+        </div>
+      </form>
+    </div>
+  </dialog>
 </body>
 </html>

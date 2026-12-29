@@ -1,6 +1,6 @@
 # Ami
 
-Ami 是运行在 Linux 上的 C++23 文本 Agent。用 [Ariamist](https://github.com/ariamist/ariamist) 的「Ami」面板委派任务，也可以单独打开浏览器查看。关闭客户端或网页不会终止执行。服务使用 [HuxerUI](https://github.com/HuxerUI/HuxerUI) 无窗口运行时和 [Lib-AgentKit](https://github.com/HuxerUI/Lib-AgentKit)，网页资源编入同一个可执行文件。
+Ami 是运行在 Linux 上的 C++23 文本 Agent。用 [Ariamist](https://github.com/ariamist/ariamist) 的「Ami」面板委派任务，也可以单独打开浏览器配置模型、委派和查看任务。关闭客户端或网页不会终止执行。服务使用 [HuxerUI](https://github.com/HuxerUI/HuxerUI) 无窗口运行时和 [Lib-AgentKit](https://github.com/HuxerUI/Lib-AgentKit)，网页资源编入同一个可执行文件。
 
 ```text
 Ariamist ──── A2A 1.0 JSON-RPC ──┐
@@ -57,15 +57,20 @@ ctest --test-dir build --output-on-failure
 
 ## 接入模型
 
-正式运行使用 `./build/ami`。服务端读取环境变量，详见 [配置示例](deploy/ami.env.example)。服务启动时不会自动读取当前目录的 .env 文件。
+正式运行设置 `AMI_TOKEN` 后即可启动 `./build/ami`。建议另设独立的 `AMI_ADMIN_TOKEN`。服务不自动读取当前目录的 .env 文件，详见[配置示例](deploy/ami.env.example)。演示模式固定使用回显模型。
+
+用管理令牌登录网页，未配置时会自动打开「模型供应商」。选择预设或自定义 API 根地址，填写密钥，点击「获取模型」或手动填写模型 ID。可先点「测试连接」发送一条可能计费的短消息，再点「保存并启用」。支持流式 OpenAI Chat Completions，远程模型使用 HTTPS，本机可用回环 HTTP 地址。以后可从侧栏或输入框下方切换供应商，新任务立即生效。
+
+网页设置单独保存到 `<AMI_DB>.providers.json`，文件权限为 0600，含明文 API 密钥，请保护数据目录和备份。浏览器不会取回已保存的密钥。网页首次保存或删除前，旧版环境变量继续生效。
 
 | 变量 | 说明 |
 | --- | --- |
 | AMI_TOKEN | 必填。Ariamist 的 Bearer 令牌，也可在网页委派和取消任务。可用 `openssl rand -hex 32` 生成 |
+| AMI_ADMIN_TOKEN | 管理网页模型配置，也可委派任务。Rocky 安装时自动生成。手动部署未设置时，AMI_TOKEN 同时具有管理权限 |
 | AMI_VIEW_TOKEN | 可选。另生成的网页只读令牌，无权调用 RPC |
-| AMI_MODEL_BASE_URL | 模型 API 根路径，例如 `https://api.openai.com/v1`，AgentKit 追加 `/chat/completions`。模型须支持 SSE 流式输出 |
-| AMI_MODEL | 上游服务提供的模型名 |
-| AMI_MODEL_API_KEY | 模型要求鉴权时填写，仅供服务器向模型发送请求使用。请与上面两种访问令牌分开 |
+| AMI_MODEL_BASE_URL | 兼容旧版，可选。模型 API 根路径，例如 `https://api.openai.com/v1`，AgentKit 追加 `/chat/completions`。模型须支持 SSE 流式输出 |
+| AMI_MODEL | 兼容旧版，可选。上游服务提供的模型名 |
+| AMI_MODEL_API_KEY | 兼容旧版，可选。模型要求鉴权时填写，仅供服务器向模型发送请求使用。请与访问令牌分开 |
 | AMI_INSTRUCTIONS | 可选。服务器端系统提示词 |
 | AMI_PORT | 本机监听端口，默认 8765。只绑定 127.0.0.1 |
 | AMI_PUBLIC_URL | 客户端访问的源地址，默认本机 HTTP。远程部署填写 HTTPS 域名，可带端口，不带路径 |
@@ -74,21 +79,24 @@ ctest --test-dir build --output-on-failure
 
 ## Rocky Linux 一键部署
 
-在 Rocky Linux x86_64 上安装或更新最新稳定版。服务使用 Podman 和 systemd，默认通过 SSH 隧道访问。首次运行时按提示输入模型配置，升级保留已有配置和历史。
+在 Rocky Linux x86_64 上安装或更新最新稳定版。服务使用 Podman 和 systemd，默认通过 SSH 隧道访问。安装无需填写模型信息，升级保留已有配置和历史。
 
 ```bash
 curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
+sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/rocky.env
 ```
+
+在本地电脑运行 `ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server`，替换用户名与服务器地址。打开 http://127.0.0.1:8765 并用管理令牌[配置模型](#接入模型)。Ariamist 连接同一地址，使用 `AMI_TOKEN`。
 
 [下载 Release](https://github.com/ariamist/Ami/releases) · [查看安装脚本模板](deploy/rocky/bootstrap.sh.in) · [连接、离线安装及维护](deploy/rocky/README.md)
 
 ## 发布新版本
 
-推送标签后，[GitHub Actions](.github/workflows/release.yml) 会在 Ubuntu 24.04 上构建、运行集成测试，打包并验证 systemd 首装和升级。全部通过后自动发布 GitHub Release，包含 `ami-rocky-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。从 Actions 页面手动运行只构建和测试，不发布。
+推送标签后，[GitHub Actions](.github/workflows/release.yml) 会在 Ubuntu 24.04 上构建、运行集成测试，打包并验证 systemd 首装和升级。全部通过后自动发布 GitHub Release，包含 `ami-rocky-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在新环境执行公开安装脚本，检查版本和初始配置。从 Actions 页面手动运行只构建和测试，不发布。
 
 ```bash
-git tag -a v0.1.1 -m "Ami v0.1.1"
-git push origin v0.1.1
+git tag -a v0.1.2 -m "Ami v0.1.2"
+git push origin v0.1.2
 ```
 
 请使用 `vX.Y.Z` 格式。含连字符的标签（如 `v0.2.0-rc.1`）发布为预发布版，稳定版一键安装命令不会选中它。标签去掉开头的 v 后用作容器镜像和 Agent Card 版本。
@@ -108,7 +116,7 @@ sudo systemctl enable --now ami
 sudo systemctl status ami
 ```
 
-配置中填写不同的随机令牌、模型、密钥和对外 HTTPS 源地址。用 [Caddy 配置示例](deploy/Caddyfile) 将同一域名的全部路径反代到本机端口，将示例域名替换为实际域名。确保域名解析、证书和反代可用，并保留 Authorization、A2A-Version 请求头。名片地址必须能匿名 GET，不要在反代层对该路径要求登录或跳转。检查 `curl -fsS https://ami.example.com/.well-known/agent-card.json` 返回的接口与访问地址同源。然后在 Ariamist 和浏览器中使用该 HTTPS 地址。
+配置中填写不同的随机令牌和对外 HTTPS 源地址，启动后登录网页设置模型。用 [Caddy 配置示例](deploy/Caddyfile) 将同一域名的全部路径反代到本机端口，将示例域名替换为实际域名。确保域名解析、证书和反代可用，并保留 Authorization、A2A-Version 请求头。名片地址必须能匿名 GET，不要在反代层对该路径要求登录或跳转。检查 `curl -fsS https://ami.example.com/.well-known/agent-card.json` 返回的接口与访问地址同源。然后在 Ariamist 和浏览器中使用该 HTTPS 地址。
 
 也可以只通过 SSH 隧道连接。保留默认 AMI_PUBLIC_URL，从客户端运行 `ssh -N -L 8765:127.0.0.1:8765 user@server`，再访问本机 8765 端口。这样无需公开 HTTP 入口。
 

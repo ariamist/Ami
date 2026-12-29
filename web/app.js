@@ -31,7 +31,7 @@ $('collapse').onclick = $('shade').onclick = () => sidebar(false);
 mobile.onchange = () => sidebar(!mobile.matches);
 
 let token = '', rows = [], selected = '', current, generation = 0, detailVersion = 0;
-let writable = false, sending = false, composing = false, connected = false;
+let configured = false, writable = false, sending = false, composing = false, connected = false;
 let refreshing, retry;
 const make = (tag, text, style) => {
   const el = document.createElement(tag);
@@ -42,13 +42,16 @@ const make = (tag, text, style) => {
 const uuid = () => crypto.randomUUID();
 async function request(path, payload) {
   const headers = {Authorization:'Bearer ' + token};
-  if (payload) Object.assign(headers, {'Content-Type':'application/json','A2A-Version':'1.0'});
+  if (payload) headers['Content-Type'] = 'application/json';
+  if (path === '/rpc') headers['A2A-Version'] = '1.0';
   const res = await fetch(path, {headers, redirect:'error', signal:AbortSignal.timeout(18000),
     method:payload ? 'POST' : 'GET', body:payload ? JSON.stringify(payload) : undefined});
   if (res.status === 401) throw unauthorized;
+  if (path === '/api/providers' && [400,422].includes(res.status))
+    throw new Error((await res.json()).error);
   if (!res.ok) throw new Error('请求失败');
   const doc = await res.json();
-  if (payload && (doc.error || payload.id !== doc.id)) {
+  if (path === '/rpc' && (doc.error || payload.id !== doc.id)) {
     const error = new Error('任务请求失败');
     error.code = doc.error?.code;
     throw error;
@@ -70,6 +73,9 @@ document.addEventListener('click', e => {
 
 function disconnect(message = '') {
   ++generation;
+  closeSettings();
+  configured = false;
+  $('settings').hidden = true;
   ++detailVersion;
   token = selected = '';
   rows = [];
@@ -128,7 +134,7 @@ function choose(id) {
   if (mobile.matches) sidebar(false);
   renderList();
   details();
-  if (!id) $('draft').focus();
+  if (!id && configured) $('draft').focus();
 }
 
 function placeholder(title, info) {
@@ -150,7 +156,8 @@ async function details() {
     if (id) placeholder('正在读取任务…','');
   }
   if (!id) {
-    if (writable) placeholder('今天想做些什么？','每个任务独立执行，不会携带之前的对话。');
+    if (writable && !configured) placeholder('为 Ami 选择模型','配置完成后，即可从网页或 Ariamist 委派任务。');
+    else if (writable) placeholder('今天想做些什么？','每个任务独立执行，不会携带之前的对话。');
     else placeholder('等待任务','在 Ariamist 中委派任务后，进度和结果会显示在这里。');
     return;
   }
@@ -183,16 +190,26 @@ async function refresh(force = false) {
   try {
     const data = await request('/api/tasks');
     if (refreshing !== round) return;
-    if (!connected) {
+    const first = !connected;
+    const ready = configured;
+    configured = data.configured;
+    $('settings').hidden = !data.canConfigure;
+    $('setup').hidden = !data.canSubmit || configured;
+    $('setupButton').hidden = !data.canConfigure;
+    $('awaitAdmin').hidden = data.canConfigure;
+    $('composer').hidden = !data.canSubmit || !configured;
+    $('mode').disabled = !data.canConfigure;
+    $('mode').textContent = data.demo ? 'Ami · 回显演示' : data.model;
+    if (first || ready !== configured) adjust();
+    if (first) {
       connected = true;
       writable = data.canSubmit;
       $('login').hidden = $('guest').hidden = true;
       for (const id of ['dashboard','controls','history','logout']) $(id).hidden = false;
-      $('new').hidden = $('composer').hidden = !writable;
+      $('new').hidden = !writable;
       $('readonly').hidden = writable;
-      $('mode').textContent = data.demo ? 'Ami · 回显演示' : 'Ami · AgentKit';
-      adjust();
-      if (writable && !mobile.matches) $('draft').focus();
+      if (data.canConfigure && !configured) openSettings();
+      else if (writable && configured && !mobile.matches) $('draft').focus();
     }
     if ($('sync').className === 'off') $('notice').textContent = '';
     $('sync').textContent = writable ? '已连接' : '已连接 · 只读';
@@ -214,7 +231,7 @@ function adjust() {
   const draft = $('draft');
   draft.style.height = 'auto';
   draft.style.height = Math.max(40, Math.min(110,draft.scrollHeight)) + 'px';
-  $('composer').querySelector('button').disabled = sending || !draft.value.trim();
+  $('send').disabled = sending || !draft.value.trim();
 }
 $('draft').oninput = adjust;
 $('draft').onkeydown = e => {
@@ -226,7 +243,7 @@ $('draft').onkeydown = e => {
 $('composer').onsubmit = async e => {
   e.preventDefault();
   const draft = $('draft'), text = draft.value.trim(), version = generation;
-  if (!writable || sending || !text) return;
+  if (!writable || !configured || sending || !text) return;
   // Reuse the message ID when a submit may have succeeded before transport failure.
   if (retry?.text !== text) retry = {text, id:uuid()};
   const params = {message:{messageId:retry.id,role:'ROLE_USER',parts:[{text}]},
@@ -252,7 +269,7 @@ $('composer').onsubmit = async e => {
   } catch (error) {
     if (version !== generation) return;
     if (error === unauthorized) return disconnect(error.message);
-    $('notice').textContent = error.code === -32000 ? '并发任务已满，请稍后重试。' :
+    $('notice').textContent = error.code === -32010 ? '请先配置模型供应商。' : error.code === -32000 ? '并发任务已满，请稍后重试。' :
       '提交未确认，请先核对任务列表。重发相同内容会沿用原请求编号。';
   } finally {
     if (version === generation) { sending = false; adjust(); }
@@ -294,6 +311,7 @@ for (const [button, source] of [['copy','id'],['copyResult','output']]) {
   };
 }
 document.addEventListener('keydown', e => {
+  if ($('providers').open) return;
   if (e.key === 'Escape') {
     popup();
     if (mobile.matches) sidebar(false);

@@ -10,3 +10,4 @@
 *.key
 __pycache__/
 node_modules/
+*.providers.json

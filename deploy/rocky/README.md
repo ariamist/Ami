@@ -10,14 +10,14 @@
 curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
 ```
 
-安装器下载与脚本同一版本的镜像包，用脚本内置的 SHA-256 校验后解包，按需调用 dnf 安装依赖。首次安装按提示填写模型 API 地址、模型名和密钥，输入密钥时不回显。安装后自动生成独立的客户端和只读令牌，启动服务、设置开机自启，并检查本机 A2A 名片版本。该检查不消耗模型额度。
+安装器下载与脚本同一版本的镜像包，用脚本内置的 SHA-256 校验后解包，按需调用 dnf 安装依赖。安装无需填写模型信息。安装器自动生成管理、客户端和只读令牌，启动服务、设置开机自启，并检查本机 A2A 名片版本。该检查不消耗模型额度。
 
 ```bash
 sudo systemctl status ami-podman --no-pager
-sudo grep -E '^AMI_(VIEW_)?TOKEN=' /etc/ami/rocky.env
+sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/rocky.env
 ```
 
-升级时重复执行一键安装命令。安装器会保留原配置和数据卷，重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.0` 等具体标签路径。
+升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌，重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.1` 等具体标签路径。
 
 ## 离线安装
 
@@ -30,24 +30,7 @@ cd ami-rocky-x86_64
 sudo bash install.sh
 ```
 
-## 配置
-
-`/etc/ami/rocky.env` 首次创建时权限为 0600。Podman 环境文件每行一个 KEY=value，值不要加引号，不要使用 export 或变量替换。无终端部署时可以通过环境变量向离线安装脚本传入 AMI_MODEL_BASE_URL、AMI_MODEL 和可选的 AMI_MODEL_API_KEY。配置文件已存在时，安装器不会读取新凭据。要修改已有配置，执行 `sudo vi /etc/ami/rocky.env`，然后执行 `sudo systemctl restart ami-podman`。
-
-| 变量 | 填写内容 |
-| --- | --- |
-| AMI_MODEL_BASE_URL | OpenAI 兼容接口根地址，包含供应商所需路径，例如 https://api.openai.com/v1。程序会追加 /chat/completions |
-| AMI_MODEL | 供应商提供、支持流式 Chat Completions 的模型 ID |
-| AMI_MODEL_API_KEY | 模型密钥。本机免鉴权模型可留空 |
-| AMI_TOKEN | 已自动生成，复制等号后的值给 Ariamist 或可委派任务的网页 |
-| AMI_VIEW_TOKEN | 已自动生成，仅供网页只读查看 |
-| AMI_PUBLIC_URL | 默认 http://127.0.0.1:8765，适合以下 SSH 隧道。使用域名时改为实际 HTTPS 源地址 |
-
-```bash
-curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json
-```
-
-## 远程连接
+## 在网页上配置模型
 
 在自己的电脑上运行下列命令并保持连接。确保本地没有其他服务占用 8765。无需在 Rocky 防火墙开放 8765。
 
@@ -55,11 +38,30 @@ curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server
 ```
 
+1. 在浏览器打开 http://127.0.0.1:8765，输入服务器上 `sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/rocky.env` 输出中等号后的值。尚未配置模型时会自动打开「模型供应商」。
+2. 选择供应商预设，或点「自定义」填写 API 根地址。支持流式 OpenAI Chat Completions。远程模型使用 HTTPS，服务器本机 Ollama 可使用 `http://127.0.0.1:11434/v1`。
+3. 填入供应商 API 密钥，免鉴权服务可留空。点「获取模型」后选择模型，或直接填写模型 ID。「测试连接」会发送一条短消息，可能产生少量费用，测试不会出现在历史里。
+4. 点「保存并启用」。新任务立即使用选中的模型，正在执行的任务沿用原配置。以后可从侧栏或输入框下方的模型名打开设置，切换已保存的供应商。删除当前供应商后需要手动启用另一个。
+
+旧版的 `AMI_MODEL_BASE_URL`、`AMI_MODEL` 和 `AMI_MODEL_API_KEY` 在网页首次保存或删除前继续生效。之后以网页配置为准，删除的供应商不会在重启时自动恢复。旧环境文件中的密钥不会自动清除，确认迁移后可自行移除这些旧变量。
+
+## 连接 Ariamist
+
 在 Ariamist 的「设置 → Ami」添加 http://127.0.0.1:8765 和 AMI_TOKEN 的值，无需 Bearer 前缀。浏览器打开同一地址，使用只读令牌或服务令牌。发送一条短任务验证模型调用。关闭隧道只会断开访问，任务仍在服务器执行。
 
 如需一直用域名访问，给服务器配置 DNS 和 HTTPS 反向代理，参考同目录 Caddyfile。将所有路径转发到 127.0.0.1:8765，保持名片公开可读及 Authorization、A2A-Version 请求头可用。把 AMI_PUBLIC_URL 改为 https://你的域名 后重启，客户端改用该地址。仅当需要独立跨域的 Ariamist Web 客户端时再添加 AMI_WEB_ORIGIN，值为客户端的精确源地址。
 
-## 维护
+## 服务配置与维护
+
+`/etc/ami/rocky.env` 首次创建时权限为 0600。修改端口、访问令牌或域名时，每行填写一个 KEY=value，随后运行 `sudo systemctl restart ami-podman`。网页修改模型无需重启。
+
+| 变量 | 用途 |
+| --- | --- |
+| AMI_ADMIN_TOKEN | 仅管理员使用，可配置供应商、委派和查看任务 |
+| AMI_TOKEN | 给 Ariamist 或可委派任务的网页使用 |
+| AMI_VIEW_TOKEN | 网页只读查看 |
+| AMI_PUBLIC_URL | 默认 http://127.0.0.1:8765，使用域名时改为实际 HTTPS 源地址 |
+
 
 ```bash
 sudo journalctl -u ami-podman -n 60 --no-pager
@@ -68,14 +70,14 @@ sudo podman volume inspect ami-agent-data
 sudo systemctl disable --now ami-podman
 ```
 
-运行记录（包括原文和回复）保存在卷内 /data/tasks.sqlite，备份时先停止服务。两类令牌都能读取同一实例的任务记录。不要把配置文件或密钥贴进聊天、日志或版本库。
+运行记录保存在卷内 `/data/tasks.sqlite`。网页保存的供应商和明文密钥单独保存在 `/data/tasks.sqlite.providers.json`，权限 0600。备份时先停止服务并保护好备份。三类令牌都能读取同一实例的任务记录。不要把配置文件或密钥贴进聊天、日志或版本库。
 
 ## 从源码打包
 
 在干净的 Ubuntu 24.04 x86_64 环境中安装[构建依赖](../../README.md#构建和验证)、Podman、binutils、glib-networking、ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，请设置 AGENTKIT_SRC、JSON_SRC 指向对应源码目录。
 
 ```bash
-tag=v0.1.0
+tag=v0.1.1
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMI_VERSION="${tag#v}"
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure

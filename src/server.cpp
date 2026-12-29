@@ -1,5 +1,6 @@
 #include "ami.h"
 #include "web.h"
+#include "providers.h"
 #include <glib-unix.h>
 #include <libsoup/soup.h>
 #include <nlohmann/json.hpp>
@@ -95,7 +96,9 @@ bool authorized(std::string_view value, const std::string& key) {
 struct Server {
   const Config& cfg;
   Store db;
+  Providers providers;
   GMainLoop* loop;
+  unsigned probes = 0;
   std::unordered_map<std::string, std::shared_ptr<Job>> jobs;
   bool stopping = false;
   int exit_code = 0;
@@ -103,13 +106,13 @@ struct Server {
   void shutdown() {
     stopping = true;
     for (auto& [id, job] : jobs) job->cancel = true;
-    if (jobs.empty()) g_main_loop_quit(loop);
+    if (jobs.empty() && !probes) g_main_loop_quit(loop);
   }
 
-  huxerui::Task<void> work(std::shared_ptr<Job> job) {
+  huxerui::Task<void> work(std::shared_ptr<Job> job, Provider snapshot) {
     auto& record = job->record;
     try {
-      co_await run(cfg, *job);
+      co_await run(cfg, snapshot, *job);
     } catch (...) {
       record.state = "FAILED";
       record.output = "任务执行失败，请检查模型配置或稍后重试。";
@@ -125,7 +128,7 @@ struct Server {
       shutdown();
     }
     jobs.erase(record.id);
-    if (stopping && jobs.empty()) g_main_loop_quit(loop);
+    if (stopping && jobs.empty() && !probes) g_main_loop_quit(loop);
   }
 
   void submit(Message* msg, const Json& id, const Json& params) {
@@ -171,25 +174,76 @@ struct Server {
     if (existing && existing->prompt != prompt)
       return error(msg, id, -32602, "messageId already used for other text");
     if (!existing) {
+      if (!cfg.demo && providers.current().id.empty())
+        return error(msg, id, -32010, "请先登录 Ami 网页，在模型供应商中保存并启用模型。");
       if (jobs.size() >= 4) return error(msg, id, -32000, "Server busy");
       auto job = std::make_shared<Job>();
       job->record = db.insert(key, prompt);
       existing = job->record;
       jobs.emplace(existing->id, job);
-      huxerui::UseApplicationTaskScope().Launch(work(job));
+      huxerui::UseApplicationTaskScope().Launch(work(job, providers.current()));
     }
     if (!immediate && existing->active())
       return wait_for_result(msg, id, *jobs.at(existing->id), true);
     reply(msg, id, *existing, true);
   }
 
-  void rpc(Message* msg) {
+  Json parse(Message* msg) {
     auto* body = soup_server_message_get_request_body(msg);
-    if (!body->length) return error(msg, nullptr, -32700, "Missing body");
+    if (!body->length) return Json::value_t::discarded;
     bool deep = false;
     auto doc = Json::parse(body->data, body->data + body->length,
       [&](int depth, Json::parse_event_t, Json&) { if (depth > 32) deep = true; return !deep; }, false);
-    if (doc.is_discarded() || deep) return error(msg, nullptr, -32700, "Invalid JSON");
+    if (deep) return Json::value_t::discarded;
+    return doc;
+  }
+
+  huxerui::Task<void> probe(std::shared_ptr<Message> msg, Provider provider, bool listing) {
+    Json result;
+    try {
+      if (listing) {
+        result = co_await discover(provider);
+      } else {
+        Job job;
+        job.record.prompt = "Reply only with OK.";
+        co_await run(cfg, provider, job, true);
+        if (job.record.state == "COMPLETED") result["success"] = true;
+        else result["error"] = job.record.output.empty() ? "测试失败，请检查配置。" : job.record.output;
+      }
+    } catch (const InvalidProvider& e) { result["error"] = e.what(); }
+    catch (...) { result["error"] = "连接失败，请检查供应商、网络和模型设置。"; }
+    send(msg.get(), result.contains("error") ? 422 : 200, result.dump());
+    soup_server_message_unpause(msg.get());
+    --probes;
+    if (stopping && jobs.empty() && !probes) g_main_loop_quit(loop);
+  }
+
+  void configure(Message* msg) {
+    auto data = parse(msg);
+    auto action = field(data, "action");
+    try {
+      if (action == "models" || action == "test") {
+        if (probes >= 2) throw InvalidProvider("已有测试在进行，请稍后重试。");
+        auto p = providers.draft(data, action == "models");
+        g_object_ref(msg);
+        auto ref = std::shared_ptr<Message>(msg, g_object_unref);
+        soup_server_message_pause(msg);
+        ++probes;
+        huxerui::UseApplicationTaskScope().Launch(probe(ref, std::move(p), action == "models"));
+        return;
+      }
+      if (action == "save") providers.save(providers.draft(data, false));
+      else if (action == "delete") providers.remove(field(data, "id"));
+      else throw InvalidProvider("无效的供应商操作。");
+      send(msg, 200, providers.summary().dump());
+    } catch (const InvalidProvider& e) {
+      send(msg, 400, Json{{"error", e.what()}}.dump());
+    }
+  }
+
+  void rpc(Message* msg) {
+    auto doc = parse(msg);
+    if (doc.is_discarded()) return error(msg, nullptr, -32700, "Invalid JSON");
     if (!doc.contains("id") || (!doc["id"].is_string() && !doc["id"].is_number_integer()) ||
         field(doc,"jsonrpc") != "2.0" || field(doc,"method").empty())
       return error(msg, nullptr, -32600, "Invalid request");
@@ -238,22 +292,29 @@ struct Server {
       if (path == "/app.css") return send(msg, 200, web::css, "text/css; charset=utf-8");
     }
     const bool reading = method == "GET" && (path == "/api/tasks" || path.starts_with("/api/tasks/"));
-    if (!reading && !(method == "POST" && path == "/rpc")) return send(msg, 404);
+    const bool settings = path == "/api/providers" && (method == "GET" || method == "POST");
+    if (!reading && !settings && !(method == "POST" && path == "/rpc")) return send(msg, 404);
     auto auth = get(msg, "Authorization");
-    const bool can_submit = authorized(auth, cfg.token);
+    const bool admin = authorized(auth, cfg.admin.empty() ? cfg.token : cfg.admin);
+    const bool can_submit = admin || authorized(auth, cfg.token);
     if (!can_submit && !(reading && authorized(auth, cfg.viewer))) {
       header(msg, "WWW-Authenticate", "Bearer");
       return send(msg, 401);
     }
+    if (settings && (!admin || cfg.demo)) return send(msg, 403);
+    if (settings && method == "GET") return send(msg, 200, providers.summary().dump());
     if (!reading) {
       const char* type = soup_message_headers_get_content_type(soup_server_message_get_request_headers(msg), nullptr);
       if (!type || g_ascii_strcasecmp(type, "application/json") != 0) return send(msg, 415);
+      if (settings) return configure(msg);
       return rpc(msg);
     }
     if (path == "/api/tasks") {
       Json tasks = Json::array();
       for (auto& record : db.recent()) tasks.push_back(view(record));
-      return send(msg, 200, Json{{"demo", cfg.demo}, {"canSubmit",can_submit}, {"tasks",tasks}}.dump());
+      return send(msg, 200, Json{{"demo", cfg.demo}, {"canSubmit",can_submit},
+        {"canConfigure", admin && !cfg.demo}, {"configured", cfg.demo || !providers.current().id.empty()},
+        {"model", can_submit ? providers.current().model : ""}, {"tasks",tasks}}.dump());
     }
     auto record = db.find(std::string(path.substr(11)));
     if (!record) return send(msg, 404);
@@ -265,7 +326,7 @@ struct Server {
 int serve(const Config& config) {
   auto loop = std::unique_ptr<GMainLoop, decltype(&g_main_loop_unref)>(
       g_main_loop_new(nullptr, false), g_main_loop_unref);
-  Server server{config, Store(config.db), loop.get()};
+  Server server{config, Store(config.db), Providers(config), loop.get()};
   auto http = std::unique_ptr<SoupServer, decltype(&g_object_unref)>(
       soup_server_new(nullptr, nullptr), g_object_unref);
   soup_server_add_early_handler(http.get(), nullptr, [](SoupServer*, Message* msg, const char*, GHashTable*, void*) {

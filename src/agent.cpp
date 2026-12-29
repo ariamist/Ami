@@ -57,18 +57,19 @@ public:
   }
 };
 
-kit::ModelRegistration model(const Config& config) {
+kit::ModelRegistration model(const Provider& provider, bool demo, bool testing) {
   kit::ModelProviderRef ref{{"ami.model"}, 1};
-  if (config.demo)
+  if (demo)
     return {.ref = ref, .endpoint = {.provider = "local", .model = "echo", .protocol = "echo"},
             .provider = std::make_shared<Echo>()};
   kit::ChatCompletionsOptions options{
-    .ref = ref, .model = config.model, .base_url = config.base_url,
+    .ref = ref, .model = provider.model, .base_url = provider.base_url,
     .dialect = kit::ChatCompletionsDialect::Compatible,
     .tool_calls = false, .multi_tool_calls = false};
-  if (!config.api_key.empty()) {
-    options.bearer_token = [&config]() -> kit::Async<std::string> {
-      co_return kit::AgentResult<std::string>::Success(config.api_key);
+  if (testing) options.timeout = 12s;
+  if (!provider.api_key.empty()) {
+    options.bearer_token = [&provider]() -> kit::Async<std::string> {
+      co_return kit::AgentResult<std::string>::Success(provider.api_key);
     };
   }
   return take(kit::MakeChatCompletionsModel(std::move(options)));
@@ -152,20 +153,20 @@ Task<void> execute(kit::AgentRuntime& runtime, Job& job) {
 }
 } // namespace
 
-void validate_model(const Config& config) {
-  try { (void)model(config); }
+void validate_model(const Provider& provider) {
+  try { (void)model(provider, false, false); }
   catch (...) { throw std::runtime_error("Invalid model configuration. Check AMI_MODEL and AMI_MODEL_BASE_URL."); }
 }
 
-huxerui::Task<void> run(const Config& config, Job& job) {
+huxerui::Task<void> run(const Config& config, const Provider& provider, Job& job, bool testing) {
   // An independent runtime bounds retained session data to the lifetime of this job.
   auto runtime = take(kit::AgentRuntime::Create({
     .tasks = huxerui::UseApplicationTaskScope(),
     .principal = [] { return kit::AgentResult<kit::PrincipalId>::Success({"ami"}); },
     .access = policy}));
-  take(runtime->RegisterModel(model(config)));
+  take(runtime->RegisterModel(model(provider, config.demo, testing)));
   take(runtime->RegisterAgent({.definition = {.ref = {{"ami"}, 1}, .display_name = "Ami",
-       .instructions = config.instructions, .model = {"ami.model"}}}));
+       .instructions = testing ? "Reply with OK." : config.instructions, .model = {"ami.model"}}}));
   take(co_await runtime->StartAsync());
   std::exception_ptr error;
   try { co_await execute(*runtime, job); }

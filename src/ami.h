@@ -10,9 +10,13 @@ struct sqlite3;
 namespace ami {
 struct Config {
   int port;
-  std::string origin, web_origin, token, viewer, db;
-  std::string model, base_url, api_key, instructions;
+  std::string origin, web_origin, token, viewer, admin, db;
+  std::string instructions;
   bool demo;
+};
+
+struct Provider {
+  std::string id, name, base_url, model, api_key;
 };
 
 struct Record {
@@ -37,7 +41,7 @@ struct Job {
   std::vector<std::function<void(const Record&)>> waiting;
 };
 
-void validate_model(const Config& config);
-huxerui::Task<void> run(const Config& config, Job& job);
+void validate_model(const Provider& provider);
+huxerui::Task<void> run(const Config& config, const Provider& provider, Job& job, bool testing = false);
 int serve(const Config& config);
 } // namespace ami

@@ -15,14 +15,14 @@ import urllib.error
 import urllib.request
 import uuid
 
-token, viewer, model_key = (secrets.token_hex(24) for _ in range(3))
+token, viewer, model_key, admin = (secrets.token_hex(24) for _ in range(4))
 env = {k: v for k, v in os.environ.items() if not k.startswith("AMI_")
        and k not in {"DISPLAY", "WAYLAND_DISPLAY"}}
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 @contextlib.contextmanager
-def server(db, model=None, public=None):
+def server(db, model=None, public=None, managed=False):
     global origin
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -33,10 +33,12 @@ def server(db, model=None, public=None):
     if public:
         settings["AMI_PUBLIC_URL"] = public
     args = [sys.argv[1]]
+    if managed:
+        settings["AMI_ADMIN_TOKEN"] = admin
     if model:
         settings.update(AMI_MODEL_BASE_URL=f"http://127.0.0.1:{model.server_port}/v1",
                         AMI_MODEL="test-model", AMI_MODEL_API_KEY=model_key)
-    else:
+    elif not managed:
         args.append("--demo")
     with subprocess.Popen(args, env=settings, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
         try:
@@ -51,7 +53,7 @@ def server(db, model=None, public=None):
                 proc.kill()
                 raise
             assert proc.returncode in (0, -9), err
-            for key in (token, viewer, model_key):
+            for key in (token, viewer, model_key, admin):
                 assert key.encode() not in out + err
 
 
@@ -102,6 +104,18 @@ class Model(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+    def do_GET(self):
+        assert self.path == "/v1/models"
+        if self.headers["Authorization"] != "Bearer " + model_key:
+            return self.send_error(403, model_key)
+        body = json.dumps({"data": [{"id": "test-model"}, {"id": "test-model"},
+                                    {"id": model_key}, {"id": "another"}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def do_POST(self):
         assert self.path == "/v1/chat/completions"
@@ -195,4 +209,63 @@ with tempfile.TemporaryDirectory() as folder:
             state(failed, "FAILED")
             assert model_key not in json.dumps(failed)
             assert Model.calls == ["slow", "模型测试", "fail"], Model.calls
+            assert json.loads(exchange("/api/providers")[0])["active"] == "legacy"
+            assert not pathlib.Path(str(db) + ".providers.json").exists()
+        with server(pathlib.Path(folder) / "upgrade.sqlite", model, managed=True):
+            legacy = json.loads(exchange("/api/providers", auth=admin)[0])
+            old = legacy["providers"][0]
+            assert old["hasKey"] and "apiKey" not in old
+            exchange("/api/providers", json.dumps(dict(old, action="save")).encode(), admin)
+        with server(pathlib.Path(folder) / "upgrade.sqlite", managed=True):
+            state(submit("升级后", wait=True), "COMPLETED")
+
+        def configure(action=None, status=200, **fields):
+            payload = json.dumps(dict(action=action, **fields)).encode() if action else None
+            body = exchange("/api/providers", payload, admin, status)[0]
+            assert model_key.encode() not in body and admin.encode() not in body
+            return json.loads(body)
+
+        base = f"http://127.0.0.1:{model.server_port}/v1"
+        config = dict(name="本机", baseUrl=base + "/chat/completions/", apiKey=model_key, model="test-model")
+        with server(db, managed=True):
+            assert not json.loads(exchange("/api/tasks")[0])["configured"]
+            submit("needs-setup", code=-32010)
+            assert not configure()["providers"]
+            exchange("/api/providers", auth=token, status=403)
+            exchange("/api/providers", b'{}', auth=viewer, status=401)
+            exchange("/api/providers", auth=admin, headers={"Origin":"https://client.example"}, status=403)
+            for bad_url in ("http://outside.example", "https://name@host", "https://host/?secret"):
+                configure("models", 400, baseUrl=bad_url)
+            for bad_key in (token, viewer, admin, "injected\nheader"):
+                configure("models", 400, baseUrl=base, apiKey=bad_key)
+            configure("models", 422, baseUrl=base, apiKey="bad")
+            assert configure("models", **config)["models"] == ["another", "test-model"]
+            assert configure("test", **config)["success"]
+            saved = configure("save", **config)
+            first = saved["active"]
+            assert saved["providers"] == [dict(id=first, name="本机", baseUrl=base, model="test-model", hasKey=True)]
+            assert not any(t["prompt"] in ("needs-setup", "Reply only with OK.")
+                           for t in json.loads(exchange("/api/tasks")[0])["tasks"])
+            for action in ("save", "test", "models"):
+                configure(action, 400, id=first, name="new", baseUrl=base+"/other", model="test-model")
+            original = dict(name="本机", baseUrl=base, id=first, model="test-model")
+            assert configure("test", **original)["success"]
+            next_key = str(uuid.uuid4())
+            submit("变更前", key=next_key)
+            second = configure("save", name="第二个", baseUrl=base, model="other")["active"]
+            state(submit("变更前", key=next_key, wait=True), "COMPLETED")
+            assert second != first
+            assert configure("save", **original)["active"] == first
+            assert configure("delete", id=second)["active"] == first
+            assert json.loads(exchange("/api/tasks", auth=admin)[0])["canConfigure"]
+            assert not json.loads(exchange("/api/tasks", auth=token)[0])["canConfigure"]
+        assert pathlib.Path(str(db) + ".providers.json").stat().st_mode & 0o777 == 0o600
+        with server(db, managed=True):
+            assert configure()["active"] == first
+            state(submit("重启后", wait=True), "COMPLETED")
+            assert not configure("save", clearKey=True, **original)["providers"][0]["hasKey"]
+            assert not configure("delete", id=first)["active"]
+            submit("unconfigured", code=-32010)
+        with server(db, model, managed=True):
+            assert not configure()["providers"]  # don't resurrect deleted environment credentials
         model.shutdown()

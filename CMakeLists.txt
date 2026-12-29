@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Ami VERSION 0.1.0 LANGUAGES CXX)
+project(Ami VERSION 0.1.1 LANGUAGES CXX)
 
 find_package(HuxerUI CONFIG REQUIRED HINTS "$ENV{HUXERUI_HOME}")
 find_package(nlohmann_json 3.12 QUIET)
@@ -24,13 +24,15 @@ target_compile_definitions(ami PRIVATE AMI_VERSION="${AMI_VERSION}")
 target_link_libraries(ami PRIVATE HuxerUI::AgentKitRuntime HuxerUI::huxerui_static
   nlohmann_json::nlohmann_json ${SQLite3_LIBRARIES} PkgConfig::SOUP)
 
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS web/index.html web/app.css web/app.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS web/index.html web/app.css web/app.js web/providers.js)
 file(READ web/index.html HTML)
 file(READ web/app.css CSS)
 file(READ web/app.js JS)
+file(READ web/providers.js PROVIDERS_JS)
+string(APPEND JS "\n${PROVIDERS_JS}")
 configure_file(src/web.h.in web.h @ONLY)
 target_include_directories(ami PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" ${SQLite3_INCLUDE_DIRS})
-target_sources(ami PRIVATE src/server.cpp)
+target_sources(ami PRIVATE src/server.cpp src/providers.cpp)
 install(TARGETS ami RUNTIME DESTINATION bin)
 
 include(CTest)

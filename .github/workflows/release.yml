@@ -67,10 +67,23 @@ jobs:
           bash -n dist/install.sh
           tar -xzf dist/ami-rocky-x86_64.tar.gz -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/ami-rocky-x86_64"
-          sudo env AMI_MODEL_BASE_URL=http://127.0.0.1:11434/v1 AMI_MODEL=test bash install.sh
+          sudo bash install.sh </dev/null
+          if sudo grep -q '^AMI_MODEL' /etc/ami/rocky.env; then exit 1; fi
+          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/rocky.env)
+          test -n "$admin"
+          api=http://127.0.0.1:8765/api
+          auth="Authorization: Bearer $admin"
+          curl -fsS -H "$auth" "$api/tasks" | jq -e '.configured == false and .canConfigure'
+          curl -fsS -H "$auth" -H 'Content-Type: application/json' "$api/providers" \
+            -d '{"action":"save","baseUrl":"http://127.0.0.1:11434/v1","name":"local","model":"test"}' | jq -e '.active != ""'
           sudo cp /etc/ami/rocky.env /etc/ami/before.env
           sudo bash install.sh
           sudo cmp /etc/ami/before.env /etc/ami/rocky.env
+          curl -fsS -H "$auth" "$api/tasks" | jq -e '.configured and .model == "test"'
+          sudo sed -i '/^AMI_ADMIN_TOKEN=/d' /etc/ami/rocky.env
+          sudo bash install.sh </dev/null
+          sudo grep -q '^AMI_ADMIN_TOKEN=.' /etc/ami/rocky.env
+          diff <(sudo grep -vE '^(AMI_ADMIN_TOKEN=|$)' /etc/ami/before.env) <(sudo grep -vE '^(AMI_ADMIN_TOKEN=|$)' /etc/ami/rocky.env)
           sudo systemctl is-enabled ami-podman
           sudo systemctl is-active ami-podman
           sudo systemctl disable --now ami-podman
@@ -115,7 +128,7 @@ jobs:
           cat > notes.md <<NOTES
           Rocky Linux x86_64 · Podman + systemd
 
-          一键安装或升级，首次安装会提示填写模型信息。升级保留令牌、模型配置和任务记录。
+          一键安装或升级，安装无需填写模型信息。启动后用 AMI_ADMIN_TOKEN 登录网页，在「模型供应商」中配置、测试并启用模型。升级保留令牌、模型配置和任务记录。
 
           ~~~bash
           curl -fsSL https://github.com/$GH_REPO/releases/download/$tag/install.sh | sudo bash
@@ -130,3 +143,26 @@ jobs:
             gh release create "$tag" --verify-tag --title "Ami $tag" --notes-file notes.md \
               "${flags[@]}" ami-rocky-x86_64.tar.gz install.sh SHA256SUMS
           fi
+
+  verify-installer:
+    name: Verify public installer
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - name: Install from the published tag without model credentials
+        run: |
+          if ! command -v podman >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          set -o pipefail
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 5 --retry-all-errors "$url/install.sh" | sudo bash
+          sudo systemctl is-active ami-podman
+          curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
+          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/rocky.env)
+          curl -fsS -H "Authorization: Bearer $admin" http://127.0.0.1:8765/api/providers |
+            jq -e '.active == "" and .providers == []'
+          sudo systemctl disable --now ami-podman
