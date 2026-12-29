@@ -31,8 +31,14 @@ jobs:
           echo "AMI_VERSION=$version" >> "$GITHUB_ENV"
       - name: Install build dependencies
         run: |
+          # Match the Ubuntu 24.04 build used to verify AgentKit's JSON serializers.
+          curl -fsSL --retry 3 https://apt.llvm.org/llvm-snapshot.gpg.key -o "$RUNNER_TEMP/llvm.asc"
+          echo "8b2a587ffd672c4687e7581dad4b2f6c1bb2ad6b480cd9771ba2ff48e0b8c75d  $RUNNER_TEMP/llvm.asc" | sha256sum -c -
+          sudo install -m 644 "$RUNNER_TEMP/llvm.asc" /etc/apt/keyrings/ami-llvm.asc
+          echo 'deb [signed-by=/etc/apt/keyrings/ami-llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-21 main' |
+            sudo tee /etc/apt/sources.list.d/ami-llvm.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ninja-build clang-18 pkg-config libgtk-4-dev \
+          sudo apt-get install -y --no-install-recommends ninja-build clang-21 g++-13 pkg-config libgtk-4-dev \
             libepoxy-dev libfontconfig-dev libsoup-3.0-dev libsqlite3-dev glib-networking podman
       - name: Install HuxerUI SDK 0.9.7
         working-directory: ${{ runner.temp }}
@@ -49,7 +55,8 @@ jobs:
           echo "$home/bin" >> "$GITHUB_PATH"
       - name: Compile and test
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-18 \
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-21 \
+            -DCMAKE_CXX_FLAGS=--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13 \
             -DAMI_VERSION="$AMI_VERSION" -DBUILD_TESTING=ON
           cmake --build build --parallel 4
           ctest --test-dir build --output-on-failure
