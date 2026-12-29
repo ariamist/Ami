@@ -1,5 +1,7 @@
 # Ami
 
+[项目网站](https://ariamist.github.io/Ami/) · [工作台预览](https://ariamist.github.io/Ami/#workspace) · [快速部署](https://ariamist.github.io/Ami/#install)
+
 Ami 是运行在 Linux 上的 C++23 文本 Agent。用 [Ariamist](https://github.com/ariamist/ariamist) 的「Ami」面板委派任务，也可以单独打开浏览器配置模型、委派和查看任务。关闭客户端或网页不会终止执行。服务使用 [HuxerUI](https://github.com/HuxerUI/HuxerUI) 无窗口运行时和 [Lib-AgentKit](https://github.com/HuxerUI/Lib-AgentKit)，网页资源编入同一个可执行文件。
 
 ```text

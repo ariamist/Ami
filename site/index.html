@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ami · 自托管的 Linux AI Agent</title>
+  <meta name="description" content="在自己的 Linux 服务器上运行 Ami。通过 Ariamist 或浏览器委派 AI 文本任务，离线后任务仍在执行。支持 Ubuntu、Fedora 和 Rocky Linux。">
+  <meta name="theme-color" content="#f7fbff">
+  <meta property="og:title" content="Ami · 自托管的 Linux AI Agent">
+  <meta property="og:description" content="从 Ariamist 或浏览器发起文本任务，让 Linux 服务器继续执行。">
+  <meta property="og:image" content="https://ariamist.github.io/Ami/tasks-light.png">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="https://ariamist.github.io/Ami/">
+  <link rel="icon" href="./ami.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css">
+  <script src="./site.js" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .6a11.8 11.8 0 0 0-3.73 23c.59.1.81-.25.81-.57v-2.2c-3.3.71-4-1.39-4-1.39-.54-1.38-1.32-1.74-1.32-1.74-1.08-.74.08-.73.08-.73 1.19.09 1.82 1.23 1.82 1.23 1.06 1.81 2.78 1.3 3.46.99.11-.77.42-1.3.76-1.6-2.64-.3-5.41-1.31-5.41-5.89 0-1.3.46-2.36 1.22-3.2-.12-.3-.53-1.52.12-3.16 0 0 1-.32 3.27 1.22a11.3 11.3 0 0 1 5.96 0c2.27-1.54 3.27-1.22 3.27-1.22.65 1.64.24 2.86.12 3.16.76.84 1.22 1.9 1.22 3.2 0 4.59-2.78 5.58-5.43 5.88.43.37.81 1.09.81 2.2v3.25c0 .32.22.68.82.57A11.8 11.8 0 0 0 12 .6Z"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 13.7A9 9 0 0 1 10.3 3.2 9 9 0 1 0 20.8 13.7Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.2M6 17.5h.2M15 6.5h3m-3 11h3"/></symbol>
+    <symbol id="panel" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="nodes" viewBox="0 0 24 24"><rect x="2" y="8" width="7" height="8" rx="2"/><rect x="15" y="2" width="7" height="7" rx="2"/><rect x="15" y="15" width="7" height="7" rx="2"/><path d="M9 12h1q2 0 2-2V7q0-2 2-2h1M9 12h1q2 0 2 2v3q0 2 2 2h1"/></symbol>
+    <symbol id="tune" viewBox="0 0 24 24"><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/><path d="M2 7h3m6 0h11M2 17h11m6 0h3"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img width="36" height="36" src="./ami.svg" alt="">Ami</a>
+      <nav id="navigation" aria-label="主导航">
+        <a href="#workspace">工作台</a><a href="#install">快速部署</a><a href="#faq">常见问题</a>
+        <a href="https://github.com/ariamist/Ami/blob/main/deploy/linux/README.md">文档 <svg><use href="#out"/></svg></a>
+      </nav>
+      <div class="tools">
+        <button id="theme" aria-label="切换深色模式"><svg><use href="#moon"/></svg></button>
+        <a class="repo" href="https://github.com/ariamist/Ami"><svg><use href="#github"/></svg> GitHub</a>
+        <button id="menu" aria-controls="navigation" aria-expanded="false" aria-label="导航菜单"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="wrap intro">
+        <div class="pitch">
+          <a class="release" href="https://github.com/ariamist/Ami/releases/latest"><span>Ami</span> 最新版本 <svg><use href="#arrow"/></svg></a>
+          <h1>把 AI 任务交给<br>你的 <em>Linux 服务器</em></h1>
+          <p>Ami 是开源的自托管文本 Agent。用 Ariamist 或网页发起任务，关掉电脑后，服务器仍会继续执行。</p>
+          <div class="buttons">
+            <a class="button primary" href="#install">部署 Ami <svg><use href="#arrow"/></svg></a>
+            <a class="button" href="#workspace"><svg><use href="#panel"/></svg>预览工作台</a>
+          </div>
+          <div class="platforms"><span>Ubuntu</span><span>Fedora</span><span>Rocky Linux</span><span>x86_64</span></div>
+        </div>
+        <img class="machine" src="./server.svg" width="700" height="540" alt="Ami 服务器连接客户端和网页工作台">
+      </div>
+    </section>
+    <div class="wrap features">
+      <article><svg><use href="#server"/></svg><div><h2>任务在服务器上运行</h2><p>离开网页或断开 SSH 连接后，任务继续执行。重新连接即可查看结果。</p></div></article>
+      <article><svg><use href="#nodes"/></svg><div><h2>接入 Ariamist</h2><p>通过 A2A 1.0 委派、查询和取消任务，浏览器也能查看同一份记录。</p></div></article>
+      <article><svg><use href="#tune"/></svg><div><h2>在网页切换模型</h2><p>连接云端 API 或本机 Ollama。保存后，新任务就会使用选中的模型。</p></div></article>
+    </div>
+    <section class="workspace" id="workspace">
+      <div class="wrap">
+        <h2>浏览器里的 Ami 工作台</h2>
+        <div class="switch" role="group" aria-label="工作台预览">
+          <button data-preview="tasks" aria-pressed="true">任务记录</button>
+          <button data-preview="models" aria-pressed="false">模型配置</button>
+          <button data-preview="viewer" aria-pressed="false">只读查看</button>
+        </div>
+        <p id="caption" aria-live="polite">搜索历史记录，查看任务进度，或直接发起一项新任务。</p>
+        <a class="screen" id="screen" href="./tasks-light.png" target="_blank" rel="noopener" title="在新窗口查看原图">
+          <img id="shot" width="1695" height="1029" src="./tasks-light.png" alt="Ami 工作台中的任务记录示例">
+          <span><svg><use href="#zoom"/></svg>查看大图</span>
+        </a>
+      </div>
+    </section>
+    <section class="wrap setup" id="install">
+      <div class="guide">
+        <h2>快速部署</h2>
+        <p>准备一台使用 systemd 的 x86_64 服务器。安装器会自动安装 Podman 等依赖，启动 Ami 并设置开机自启。</p>
+        <a class="textlink" href="https://github.com/ariamist/Ami/blob/main/deploy/linux/README.md">离线安装、域名访问与维护 <svg><use href="#out"/></svg></a>
+      </div>
+      <ol>
+        <li>
+          <h3>在服务器安装 Ami</h3>
+          <p>适用于 Ubuntu 24.04 / 26.04、Fedora 44 / 45 和 Rocky Linux 9 / 10。安装时无需填写模型密钥。</p>
+          <div class="command"><code>curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash</code></div>
+          <p>执行下方命令查看令牌。请妥善保存，登录时只填等号后的值。</p>
+          <div class="command"><code>sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/podman.env</code></div>
+        </li>
+        <li>
+          <h3>在自己的电脑建立 SSH 隧道</h3>
+          <p>将 <code>user@server</code> 替换为服务器的用户名和地址。保持终端打开，无需在公网开放 8765 端口。</p>
+          <div class="command"><code>ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server</code></div>
+        </li>
+        <li>
+          <h3>打开工作台，选择模型</h3>
+          <p>访问 <code>http://127.0.0.1:8765</code>，用 <code>AMI_ADMIN_TOKEN</code> 登录。在「模型供应商」里选择服务、填写密钥和模型 ID，点击「保存并启用」。</p>
+          <p>在 <a class="textlink" href="https://github.com/ariamist/ariamist">Ariamist</a> 的「设置 → Ami」里添加同一地址，使用 <code>AMI_TOKEN</code> 即可委派任务。</p>
+        </li>
+      </ol>
+      <span id="copied" role="status"></span>
+    </section>
+    <section id="faq" class="wrap faq">
+      <h2>常见问题</h2>
+      <div>
+        <details><summary>Ami 能在服务器上执行命令吗？</summary><p>当前版本处理独立的单轮文本任务，例如总结会议纪要、翻译、撰写说明。模型只会收到本次任务的文本和服务器设置的系统提示词。Ami 不提供远程 Shell、文件读写或多轮对话。</p></details>
+        <details><summary>可以使用哪些模型？</summary><p>支持提供流式 OpenAI Chat Completions 接口的服务。可以使用 OpenAI、DeepSeek、Qwen 等预设，或填写自定义 API 地址。服务器本机的 Ollama 可以使用 <code>http://127.0.0.1:11434/v1</code>。</p></details>
+        <details><summary>任务记录和密钥保存在哪里？</summary><p>安装器将任务历史和模型配置保存在服务器的 <code>ami-agent-data</code> 数据卷。网页保存的 API 密钥以明文写入权限为 0600 的独立文件，请保护好数据卷和备份。使用云端模型时，任务文本会发送给选中的供应商。</p></details>
+        <details><summary>如何让其他人只查看结果？</summary><p>网页使用 <code>AMI_VIEW_TOKEN</code> 登录后只能查看，无法提交、取消任务或更改模型。该令牌能读取这个实例的全部任务原文和回复，只应分享给可信人员。不同团队需要隔离记录时，请分别部署实例。</p></details>
+        <details><summary>如何升级已有的 Ami？</summary><p>等运行中的任务完成后，重新执行安装命令。升级会重启服务，保留令牌、模型和任务记录。旧版的 <code>/etc/ami/rocky.env</code> 仍然有效。</p></details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap"><a class="brand" href="#top"><img src="./ami.svg" width="28" height="28" alt="">Ami</a>
+    <a href="https://github.com/ariamist/Ami/blob/main/LICENSE">MIT License</a>
+    <a href="https://github.com/ariamist/Ami/releases">版本发布</a>
+    <a href="https://github.com/ariamist/Ami/issues">反馈问题</a>
+    <a href="https://github.com/ariamist/ariamist">Ariamist <svg><use href="#out"/></svg></a>
+  </div></footer>
+</body>
+</html>
