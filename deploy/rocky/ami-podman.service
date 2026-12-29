@@ -6,10 +6,12 @@ RequiresMountsFor=/var/lib/containers/storage
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/podman run --rm --name ami-agent --pull=never \
+RuntimeDirectory=ami-podman
+ExecStart=/usr/bin/podman run --cidfile=%t/ami-podman/ctr-id --pull=never \
     --network=host --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-    --env-file=/etc/ami/rocky.env -v ami-agent-data:/data:Z,U localhost/ami-agent:@VERSION@
-ExecStop=/usr/bin/podman stop --ignore --time 15 ami-agent
+    --env-file=/etc/ami/rocky.env -v ami-agent-data:/data:Z,U,nocopy localhost/ami-agent:@VERSION@
+ExecStop=/usr/bin/podman stop --ignore --time 15 --cidfile=%t/ami-podman/ctr-id
+ExecStopPost=-/usr/bin/podman rm --force --ignore --cidfile=%t/ami-podman/ctr-id
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=35s
