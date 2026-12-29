@@ -2,20 +2,37 @@
 
 适用于 x86_64 主机，使用 systemd 和 Podman 4 或更新版本。应用、运行库和网页都已打包进镜像，部署时无需 HuxerUI SDK 或编译器。Ami 仅监听宿主机回环地址。镜像进程以 UID 65532 运行，使用宿主机网络以便访问本机模型，容器的数据库目录使用独立 Podman 卷。
 
-## 首次安装
+## 一键安装或升级
 
-在服务器上执行以下命令。若提示架构为 aarch64，请停止安装，此包仅支持 x86_64。
+在 Rocky Linux x86_64 服务器的终端执行以下命令。需要 curl、sudo 或 root 权限，以及能访问 GitHub Releases 的网络环境。如果已经是 root，可将 `sudo bash` 改为 `bash`。
 
 ```bash
-uname -m
-sudo dnf install -y podman openssl
+curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
+```
+
+安装器下载与脚本同一版本的镜像包，用脚本内置的 SHA-256 校验后解包，按需调用 dnf 安装依赖。首次安装按提示填写模型 API 地址、模型名和密钥，输入密钥时不回显。安装后自动生成独立的客户端和只读令牌，启动服务、设置开机自启，并检查本机 A2A 名片版本。该检查不消耗模型额度。
+
+```bash
+sudo systemctl status ami-podman --no-pager
+sudo grep -E '^AMI_(VIEW_)?TOKEN=' /etc/ami/rocky.env
+```
+
+升级时重复执行一键安装命令。安装器会保留原配置和数据卷，重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.0` 等具体标签路径。
+
+## 离线安装
+
+从[发布页](https://github.com/ariamist/Ami/releases)下载同一版本的 `ami-rocky-x86_64.tar.gz` 和 `SHA256SUMS`，上传至服务器。确保已安装 Podman 4+、openssl、curl、tar 和 gzip。
+
+```bash
+grep '  ami-rocky-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
 tar -xzf ami-rocky-x86_64.tar.gz
 cd ami-rocky-x86_64
 sudo bash install.sh
-sudo vi /etc/ami/rocky.env
 ```
 
-安装脚本校验并导入镜像，安装 ami-podman.service，首次安装创建权限为 0600 的配置文件并生成两个独立令牌。脚本不会主动启动模型请求。Podman 环境文件每行一个 KEY=value，值不要加引号，不要使用 export 或变量替换。
+## 配置
+
+`/etc/ami/rocky.env` 首次创建时权限为 0600。Podman 环境文件每行一个 KEY=value，值不要加引号，不要使用 export 或变量替换。无终端部署时可以通过环境变量向离线安装脚本传入 AMI_MODEL_BASE_URL、AMI_MODEL 和可选的 AMI_MODEL_API_KEY。配置文件已存在时，安装器不会读取新凭据。要修改已有配置，执行 `sudo vi /etc/ami/rocky.env`，然后执行 `sudo systemctl restart ami-podman`。
 
 | 变量 | 填写内容 |
 | --- | --- |
@@ -27,8 +44,6 @@ sudo vi /etc/ami/rocky.env
 | AMI_PUBLIC_URL | 默认 http://127.0.0.1:8765，适合以下 SSH 隧道。使用域名时改为实际 HTTPS 源地址 |
 
 ```bash
-sudo systemctl enable --now ami-podman
-sudo systemctl status ami-podman --no-pager
 curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json
 ```
 
@@ -53,25 +68,18 @@ sudo podman volume inspect ami-agent-data
 sudo systemctl disable --now ami-podman
 ```
 
-升级时重新解压并执行 install.sh，保留原配置和卷，再重启服务。运行记录（包括原文和回复）保存在卷内 /data/tasks.sqlite，备份时先停止服务。两类令牌都能读取同一实例的任务记录。不要把配置文件或密钥贴进聊天、日志或版本库。
+运行记录（包括原文和回复）保存在卷内 /data/tasks.sqlite，备份时先停止服务。两类令牌都能读取同一实例的任务记录。不要把配置文件或密钥贴进聊天、日志或版本库。
 
 ## 从源码打包
 
-源码仓库不包含预构建镜像。在干净的 Ubuntu 24.04 x86_64 构建环境中完成[源码构建](../../README.md#构建和验证)，安装 Podman、binutils、glib-networking 和 ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，将 AGENTKIT_SRC、JSON_SRC 改为对应源码目录。
+在干净的 Ubuntu 24.04 x86_64 环境中安装[构建依赖](../../README.md#构建和验证)、Podman、binutils、glib-networking、ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，请设置 AGENTKIT_SRC、JSON_SRC 指向对应源码目录。
 
 ```bash
-set -e
-export AGENTKIT_SRC="$PWD/build/_deps/agentkit-src"
-export JSON_SRC="$PWD/build/_deps/nlohmann_json-src"
-work=$(mktemp -d)
-mkdir -p "$work/ami-rocky-x86_64" dist
-deploy/rocky/stage.sh build/ami "$work/runtime"
-podman build -t localhost/ami-agent:0.1.0 -f deploy/rocky/Containerfile "$work/runtime"
-bundle="$work/ami-rocky-x86_64"
-podman save --format docker-archive -o "$bundle/ami.tar" localhost/ami-agent:0.1.0
-cp deploy/rocky/{install.sh,ami-podman.service,README.md} deploy/Caddyfile LICENSE "$bundle/"
-(cd "$bundle" && sha256sum ami.tar ami-podman.service Caddyfile README.md LICENSE > SHA256SUMS)
-tar -C "$work" -czf dist/ami-rocky-x86_64.tar.gz ami-rocky-x86_64
+tag=v0.1.0
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMI_VERSION="${tag#v}"
+cmake --build build --parallel 4
+ctest --test-dir build --output-on-failure
+deploy/rocky/package.sh "$tag" build
 ```
 
-将生成的压缩包复制到目标主机，按上面的首次安装步骤操作。构建环境的系统库和证书会一起进入镜像，更新运行库时需要重新构建。
+`dist/` 下会生成离线包、SHA256SUMS 和与标签绑定的在线安装器。在线安装器需要对应标签的 Release 已经发布。构建机的系统库和 CA 证书会进入镜像，请在干净的环境中打包。

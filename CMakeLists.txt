@@ -16,6 +16,11 @@ FetchContent_MakeAvailable(agentkit)
 
 add_executable(ami src/main.cpp src/agent.cpp src/store.cpp)
 target_compile_features(ami PRIVATE cxx_std_23)
+set(AMI_VERSION "${PROJECT_VERSION}" CACHE STRING "Ami release version")
+if(NOT AMI_VERSION MATCHES "^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+  message(FATAL_ERROR "Invalid AMI_VERSION")
+endif()
+target_compile_definitions(ami PRIVATE AMI_VERSION="${AMI_VERSION}")
 target_link_libraries(ami PRIVATE HuxerUI::AgentKitRuntime HuxerUI::huxerui_static
   nlohmann_json::nlohmann_json ${SQLite3_LIBRARIES} PkgConfig::SOUP)
 

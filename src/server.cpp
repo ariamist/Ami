@@ -35,7 +35,7 @@ void error(Message* msg, const Json& id, int code, const char* reason) {
 
 Json card(const Config& cfg) {
   Json doc{
-    {"name", cfg.demo ? "Ami · Echo" : "Ami"}, {"version","0.1.0"},
+    {"name", cfg.demo ? "Ami · Echo" : "Ami"}, {"version",AMI_VERSION},
     {"description",cfg.demo ? "Offline echo demo" : "Linux text agent powered by AgentKit"},
     {"supportedInterfaces", Json::array({{{"protocolBinding","JSONRPC"},
       {"protocolVersion","1.0"}, {"url",cfg.origin + "/rpc"}}})},

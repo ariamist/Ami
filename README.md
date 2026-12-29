@@ -72,9 +72,26 @@ ctest --test-dir build --output-on-failure
 | AMI_WEB_ORIGIN | 可选。仅在跨域使用 Ariamist Web 客户端时填写其精确源地址。内置监视器及桌面客户端无需设置 |
 | AMI_DB | SQLite 文件路径，正式模式默认当前目录下的 ami.sqlite。每个文件只允许一个服务实例 |
 
-## Rocky Linux 部署
+## Rocky Linux 一键部署
 
-x86_64 主机推荐使用 [Podman 安装说明](deploy/rocky/README.md)。[从源码打包](deploy/rocky/README.md#从源码打包)后，生成的 `dist/ami-rocky-x86_64.tar.gz` 自带镜像，使用 `ami-podman.service`、`/etc/ami/rocky.env` 和 `ami-agent-data` 卷。下方的原生 systemd 方式供其他兼容环境选用，两个服务默认会占用同一端口。
+在 Rocky Linux x86_64 上安装或更新最新稳定版。服务使用 Podman 和 systemd，默认通过 SSH 隧道访问。首次运行时按提示输入模型配置，升级保留已有配置和历史。
+
+```bash
+curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
+```
+
+[下载 Release](https://github.com/ariamist/Ami/releases) · [查看安装脚本模板](deploy/rocky/bootstrap.sh.in) · [连接、离线安装及维护](deploy/rocky/README.md)
+
+## 发布新版本
+
+推送标签后，[GitHub Actions](.github/workflows/release.yml) 会在 Ubuntu 24.04 上构建、运行集成测试，打包并验证 systemd 首装和升级。全部通过后自动发布 GitHub Release，包含 `ami-rocky-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。从 Actions 页面手动运行只构建和测试，不发布。
+
+```bash
+git tag -a v0.1.1 -m "Ami v0.1.1"
+git push origin v0.1.1
+```
+
+请使用 `vX.Y.Z` 格式。含连字符的标签（如 `v0.2.0-rc.1`）发布为预发布版，稳定版一键安装命令不会选中它。标签去掉开头的 v 后用作容器镜像和 Agent Card 版本。
 
 ## Linux 常驻部署
 

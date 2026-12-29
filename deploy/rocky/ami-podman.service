@@ -8,7 +8,7 @@ RequiresMountsFor=/var/lib/containers/storage
 Type=simple
 ExecStart=/usr/bin/podman run --rm --name ami-agent --pull=never \
     --network=host --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-    --env-file=/etc/ami/rocky.env -v ami-agent-data:/data:Z,U localhost/ami-agent:0.1.0
+    --env-file=/etc/ami/rocky.env -v ami-agent-data:/data:Z,U localhost/ami-agent:@VERSION@
 ExecStop=/usr/bin/podman stop --ignore --time 15 ami-agent
 Restart=on-failure
 RestartSec=5s
