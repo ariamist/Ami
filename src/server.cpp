@@ -173,13 +173,26 @@ struct Server {
     if (prompt.find_first_not_of(" \t\r\n") == std::string::npos || prompt.contains('\0'))
       return error(msg, id, -32602, "Invalid text");
 
+    // A caller may select a configured model, never supply an endpoint or credentials.
+    const auto metadata = params.find("metadata");
+    const bool explicit_model = metadata != params.end() && metadata->contains("ami.model");
+    std::string provider_id, model_id;
+    if (explicit_model) {
+      auto& choice = metadata->at("ami.model");
+      provider_id = field(choice, "providerId");
+      model_id = field(choice, "model");
+      if (provider_id.empty() || model_id.empty()) return error(msg, id, -32602, "Invalid model selection");
+    }
     auto existing = db.find(key, true);
     if (existing && (existing->prompt != prompt ||
+        (explicit_model && (existing->provider != provider_id || existing->model != model_id)) ||
         (context.empty() ? existing->context != existing->id : existing->context != context)))
       return error(msg, id, -32602, "messageId already used for another request");
     if (!existing) {
       if (!cfg.demo && providers.current().id.empty())
         return error(msg, id, -32010, "请先登录 Ami 网页，在模型供应商中保存并启用模型。");
+      auto snapshot = explicit_model ? providers.select(provider_id, model_id) : std::optional(providers.current());
+      if (!snapshot) return error(msg, id, -32012, "Model no longer available");
       if (jobs.size() >= 4) return error(msg, id, -32000, "Server busy");
       auto job = std::make_shared<Job>();
       if (!context.empty()) {
@@ -191,10 +204,10 @@ struct Server {
             return error(msg, id, -32011, "A turn is already running in this conversation");
         job->history = db.history(context, {}, true).turns;
       }
-      job->record = db.insert(key, prompt, context);
+      job->record = db.insert(key, prompt, context, *snapshot);
       existing = job->record;
       jobs.emplace(existing->id, job);
-      huxerui::UseApplicationTaskScope().Launch(work(job, providers.current()));
+      huxerui::UseApplicationTaskScope().Launch(work(job, std::move(*snapshot)));
     }
     if (!immediate && existing->active())
       return wait_for_result(msg, id, *jobs.at(existing->id), true);
@@ -335,10 +348,17 @@ struct Server {
     }
     if (path == "/api/tasks" || grouped) {
       Json tasks = Json::array();
-      for (auto& record : db.recent(grouped)) tasks.push_back(view(record));
-      return send(msg, 200, Json{{"demo", cfg.demo}, {"canSubmit",can_submit},
+      for (auto& record : db.recent(grouped)) {
+        auto item = view(record);
+        if (grouped && can_submit && !record.provider.empty())
+          item["choice"] = {{"providerId",record.provider}, {"model",record.model}};
+        tasks.push_back(std::move(item));
+      }
+      Json result{{"demo", cfg.demo}, {"canSubmit",can_submit},
         {"canConfigure", admin && !cfg.demo}, {"configured", cfg.demo || !providers.current().id.empty()},
-        {"model", can_submit ? providers.current().model : ""}, {grouped ? "conversations" : "tasks",std::move(tasks)}}.dump());
+        {"model", can_submit ? providers.current().model : ""}, {grouped ? "conversations" : "tasks",std::move(tasks)}};
+      if (grouped && can_submit && !cfg.demo) result["catalog"] = providers.summary(false);
+      return send(msg, 200, result.dump());
     }
     auto record = db.find(std::string(path.substr(11)));
     if (!record) return send(msg, 404);

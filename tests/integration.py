@@ -84,9 +84,11 @@ def rpc(method, params, code=None, **options):
         return doc["result"]
 
 
-def submit(text, key=None, wait=False, code=None, context=None):
+def submit(text, key=None, wait=False, code=None, context=None, choice=None):
     params = {"message": {"messageId": key or str(uuid.uuid4()), "role": "ROLE_USER",
                           "parts": [{"text": text}]}}
+    if choice is not None:
+        params["metadata"] = {"ami.model": choice}
     if context is not None:
         params["message"]["contextId"] = context
     if not wait:
@@ -109,7 +111,66 @@ class Model(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def native(self):
+        _, protocol, route = self.path.split("/", 2)
+        google = protocol in ("interactions", "generate-content")
+        if google:
+            assert self.headers["x-goog-api-key"] == model_key
+        elif protocol == "messages":
+            assert self.headers["x-api-key"] == model_key
+            assert self.headers["anthropic-version"] == "2023-06-01"
+        else:
+            assert protocol == "responses" and self.headers["Authorization"] == "Bearer " + model_key
+        if self.command == "GET":
+            assert route == "models"
+            data = {"models":[{"name":"models/extra"}]} if google else {"data":[{"id":"extra"}]}
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps(data).encode())
+            return
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        name = "extra" if "follow-up" in json.dumps(body) else "primary"
+        if name == "extra":
+            assert "first turn" in str(body) and "模型回答" in str(body)
+        if protocol != "generate-content":
+            assert route == protocol and body["model"] == name and body["stream"]
+        assert not body.get("tools")
+        if protocol == "responses":
+            message = dict(type="message", id="msg_1", role="assistant", status="completed",
+                           content=[dict(type="output_text", text="ok")])
+            events = [dict(type="response.output_item.added", output_index=0, item=dict(message, content=[])),
+                      dict(type="response.output_text.delta", item_id="msg_1", output_index=0,
+                           content_index=0, delta="ok"),
+                      dict(type="response.completed", response=dict(status="completed", output=[message]))]
+        elif protocol == "messages":
+            events = [dict(type="message_start", message=dict(role="assistant", content=[])),
+                      dict(type="content_block_start", index=0, content_block=dict(type="text", text="")),
+                      dict(type="content_block_delta", index=0, delta=dict(type="text_delta", text="ok")),
+                      dict(type="content_block_stop", index=0),
+                      dict(type="message_delta", delta=dict(stop_reason="end_turn")), dict(type="message_stop")]
+        elif protocol == "interactions":
+            events = [dict(event_type="interaction.created", interaction=dict(id="test", status="in_progress")),
+                      dict(event_type="step.start", index=0, step=dict(type="model_output")),
+                      dict(event_type="step.delta", index=0, delta=dict(type="text", text="ok")),
+                      dict(event_type="step.stop", index=0),
+                      dict(event_type="interaction.completed", interaction=dict(id="test", status="completed"))]
+        else:
+            assert route == f"models/{name}:streamGenerateContent?alt=sse"
+            events = [dict(candidates=[dict(index=0, content=dict(role="model", parts=[dict(text="ok")]),
+                                            finishReason="STOP")])]
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        for event in events:
+            kind = event.get("type", event.get("event_type"))
+            if kind:
+                self.wfile.write(f"event: {kind}\n".encode())
+            self.wfile.write(("data: " + json.dumps(event) + "\n\n").encode())
+
     def do_GET(self):
+        if not self.path.startswith("/v1/"):
+            return self.native()
         assert self.path == "/v1/models"
         if self.headers["Authorization"] != "Bearer " + model_key:
             return self.send_error(403, model_key)
@@ -122,6 +183,8 @@ class Model(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        if not self.path.startswith("/v1/"):
+            return self.native()
         assert self.path == "/v1/chat/completions"
         assert self.headers["Authorization"] == "Bearer " + model_key
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -270,7 +333,14 @@ with tempfile.TemporaryDirectory() as folder:
             old = legacy["providers"][0]
             assert old["hasKey"] and "apiKey" not in old
             exchange("/api/providers", json.dumps(dict(old, action="save")).encode(), admin)
+        # v0.1.3 stored a single model and had no protocol field.
+        settings_file = pathlib.Path(folder) / "upgrade.sqlite.providers.json"
+        stored = json.loads(settings_file.read_text())
+        del stored["providers"][0]["models"], stored["providers"][0]["protocol"]
+        settings_file.write_text(json.dumps(stored))
         with server(pathlib.Path(folder) / "upgrade.sqlite", managed=True):
+            restored = json.loads(exchange("/api/conversations")[0])["catalog"]["providers"][0]
+            assert restored["protocol"] == "chat-completions" and restored["models"] == ["test-model"]
             state(submit("升级后", wait=True), "COMPLETED")
 
         def configure(action=None, status=200, **fields):
@@ -297,7 +367,8 @@ with tempfile.TemporaryDirectory() as folder:
             assert configure("test", **config)["success"]
             saved = configure("save", **config)
             first = saved["active"]
-            assert saved["providers"] == [dict(id=first, name="本机", baseUrl=base, model="test-model", hasKey=True)]
+            assert saved["providers"] == [dict(id=first, name="本机", baseUrl=base, model="test-model",
+                                               protocol="chat-completions", models=["test-model"], hasKey=True)]
             assert not any(t["prompt"] in ("needs-setup", "Reply only with OK.")
                            for t in json.loads(exchange("/api/tasks")[0])["tasks"])
             for action in ("save", "test", "models"):
@@ -322,4 +393,37 @@ with tempfile.TemporaryDirectory() as folder:
             submit("unconfigured", code=-32010)
         with server(db, model, managed=True):
             assert not configure()["providers"]  # don't resurrect deleted environment credentials
+        db = pathlib.Path(folder) / "protocols.sqlite"
+        with server(db, managed=True):
+            configure("save", 400, **config, protocol="unsupported")
+            configure("save", 400, **config, models=[""])
+            initial = configure("save", **config)["active"]
+            first = submit("first turn", wait=True)
+            context = first["contextId"]
+            for protocol in ("responses", "messages", "generate-content", "interactions"):
+                route = "models/primary:streamGenerateContent" if protocol == "generate-content" else protocol
+                url = base.removesuffix("/v1") + "/" + protocol
+                fields = dict(name=protocol, model="primary", apiKey=model_key, baseUrl=url + "/" + route,
+                              protocol=protocol, models=["extra", "primary"])
+                assert configure("models", **fields)["models"] == ["extra"]
+                assert configure("test", **fields)["success"], protocol
+                saved = configure("save", **fields)
+                assert saved["providers"][-1]["baseUrl"] == url
+                choice = dict(providerId=saved["active"], model="extra")
+                configure("save", id=initial, **config)
+                submit("invalid", choice=dict(choice, model="unknown"), code=-32012)
+                task = submit("follow-up", context=context, choice=choice, wait=True)
+                state(task, "COMPLETED")
+                assert task["contextId"] == context and configure()["active"] == initial
+                assert "ok" in str(task["artifacts"])
+            state(submit("server default", wait=True), "COMPLETED")
+        with server(db, managed=True):
+            result = json.loads(exchange("/api/conversations")[0])
+            assert result["conversations"][1]["choice"] == choice
+            assert result["catalog"]["providers"][-1]["models"] == ["primary", "extra"]
+            assert "baseUrl" not in str(result) and model_key not in str(result)
+            viewer_data = json.loads(exchange("/api/conversations", auth=viewer)[0])
+            assert "catalog" not in viewer_data and "choice" not in viewer_data["conversations"][1]
+            configure("delete", id=choice["providerId"])
+            submit("removed", choice=choice, code=-32012)
         model.shutdown()

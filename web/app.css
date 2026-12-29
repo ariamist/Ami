@@ -111,7 +111,7 @@ footer {width:min(calc(100% - 48px),840px); margin-bottom:22px}
 #composer {padding:14px 12px 10px 16px}
 textarea {display:block; line-height:22px; height:40px; max-height:110px; resize:none; overflow:auto; padding-right:4px}
 .toolbar,.readonly {font-size:12.5px; color:var(--muted)}
-.toolbar {margin-top:6px}
+.toolbar {margin-top:6px; position:relative}
 .toolbar svg:not(button svg),.readonly svg {width:16px; height:16px}
 .readonly {justify-content:center; padding:10px 0}
 @media(min-width:761px) {
@@ -135,9 +135,29 @@ textarea {display:block; line-height:22px; height:40px; max-height:110px; resize
   #token,#draft {font-size:16px}
 }
 
-#mode {padding:0 6px; max-width:calc(100% - 80px); display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#mode {padding:0 7px; margin-left:-5px; max-width:calc(100% - 50px); gap:8px}
+#mode svg,.pickerHead svg,#modelRows svg {width:16px; height:16px}
+#mode svg:last-child {width:14px; height:14px}
 #mode:disabled {cursor:default; background:none}
-#mode:enabled::after {content:"⌄"; margin-left:7px}
+#mode:disabled svg:last-child {display:none}
+#mode[aria-expanded=true] {background:var(--hover); color:var(--ink)}
+#mode[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+#picker {position:absolute; bottom:calc(100% + 6px); left:-6px; width:min(350px,calc(100% + 8px)); z-index:3;
+  border:1px solid var(--line); background:var(--main); color:var(--ink); box-shadow:0 6px 30px #0002,0 2px 6px #0001;
+  border-radius:14px; padding:6px; display:flex; flex-direction:column; max-height:min(430px,65dvh); font-size:13px}
+.pickerHead {padding:3px 4px 8px 9px; color:var(--muted); border-bottom:1px solid var(--line)}
+#modelSearch {color:var(--ink)}
+#layout {gap:5px; padding:0 6px; font-size:12px}
+#modelRows {overflow:auto; overscroll-behavior:contain; padding-top:4px}
+#modelRows button {width:100%; height:36px; padding:0 9px; gap:9px; text-align:left}
+#modelRows button:focus-visible {outline-offset:-2px}
+#modelRows small {color:var(--muted); max-width:36%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#modelRows .providerGroup {font-weight:550}
+.providerGroup[aria-expanded=false] svg:last-child {transform:rotate(-90deg)}
+#modelRows .providerGroup ~ .modelOption {padding-left:26px}
+.modelOption[aria-pressed=true] {background:var(--tint); color:var(--blue)}
+#picker p {font-size:12px; color:var(--muted); padding:8px 9px 4px}
+#shareHint {border-top:1px solid var(--line); margin-top:4px}
 .primary,.secondary {padding:0 14px; height:36px; font-weight:500; font-size:13px; border-radius:9px}
 .primary {background:#1463ed; color:white}
 .primary:hover {background:#1256d0}
@@ -149,17 +169,18 @@ textarea {display:block; line-height:22px; height:40px; max-height:110px; resize
 .settingsHead>svg {color:var(--blue)}
 #closeSettings {margin-left:auto}
 .settingsBody {display:grid; grid-template-columns:192px minmax(0,1fr); font-size:13px}
-#accounts {background:var(--sidebar); padding:8px 10px 14px; max-height:520px; overflow:auto}
+#accounts {background:var(--sidebar); padding:8px 10px 14px; max-height:600px; overflow:auto}
 #accounts p {margin:12px 10px 6px; color:var(--muted); font-size:12px}
 #accounts button {height:36px; padding:0 10px; width:100%; text-align:left; gap:6px}
 #accounts button[aria-pressed=true] {background:var(--selected); font-weight:550}
 #accounts small {color:var(--blue)}
-#providerForm {display:flex; flex-direction:column; padding:24px 28px; min-height:500px}
-#protocol {margin-left:auto; font-size:12px; color:var(--muted)}
-#providerForm label {display:block; font-weight:500; margin:15px 0 5px}
-#providerForm :is(input:not([type=checkbox]),select) {background:var(--raised); border:1px solid var(--line); border-radius:8px; width:100%; padding:0 11px; height:38px; font-weight:400}
-#providerForm label input:not([type=checkbox]),#modelList {display:block; margin-top:5px}
-#providerForm input:focus {border-color:var(--blue)}
+#providerForm {display:flex; flex-direction:column; padding:20px 26px}
+.providerFields {display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:12px}
+#providerForm label {display:block; font-weight:500; margin:11px 0 3px}
+#providerForm :is(input:not([type=checkbox]),select,textarea) {background:var(--raised); border:1px solid var(--line); border-radius:8px; width:100%; padding:0 11px; height:38px; font-weight:400}
+#providerForm label :is(input:not([type=checkbox]),select,textarea),#modelList {display:block; margin-top:5px}
+#providerForm #extraModels {height:58px; padding:6px 11px; resize:vertical}
+#providerForm :is(input,textarea,select):focus {border-color:var(--blue)}
 #providerForm #clearRow {margin:2px 0 0; font-weight:400; color:var(--muted); font-size:12px}
 #clearKey {width:auto; margin:0 6px 0 0; vertical-align:middle}
 #feedback {font-size:12px; margin:12px 0 20px}
@@ -173,7 +194,10 @@ textarea {display:block; line-height:22px; height:40px; max-height:110px; resize
   #accounts {display:flex; align-items:center; padding:8px; gap:4px}
   #accounts p {white-space:nowrap; margin:0 6px}
   #accounts button {width:auto; max-width:165px}
-  #providerForm {padding:18px 16px; min-height:0}
-  #providerForm input {font-size:16px}
+  #providerForm {padding:12px 16px; min-height:0}
+  #providerForm label {margin:7px 0 2px}
+  #feedback {margin:9px 0 12px}
+  .providerFields {display:block}
+  #providerForm :is(input,select,textarea),#modelSearch {font-size:16px}
   .primary,.secondary {padding:0 10px}
 }

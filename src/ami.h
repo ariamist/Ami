@@ -17,10 +17,12 @@ struct Config {
 
 struct Provider {
   std::string id, name, base_url, model, api_key;
+  std::string protocol = "chat-completions";
+  std::vector<std::string> models;
 };
 
 struct Record {
-  std::string id, prompt, state, output, created, updated, context;
+  std::string id, prompt, state, output, created, updated, context, provider, model;
   bool active() const { return state == "WORKING"; }
 };
 
@@ -32,7 +34,8 @@ struct History {
 class Store {
 public:
   explicit Store(const std::string& path);
-  Record insert(const std::string& message, const std::string& prompt, const std::string& context);
+  Record insert(const std::string& message, const std::string& prompt, const std::string& context,
+                const Provider& provider);
   void finish(const Record& record);
   std::optional<Record> find(const std::string& key, bool by_message = false);
   std::vector<Record> recent(bool grouped);

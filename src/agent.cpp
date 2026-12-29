@@ -85,17 +85,34 @@ kit::ModelRegistration model(const Provider& provider, bool demo, bool testing) 
   if (demo)
     return {.ref = ref, .endpoint = {.provider = "local", .model = "echo", .protocol = "echo"},
             .provider = std::make_shared<Echo>()};
-  kit::ChatCompletionsOptions options{
-    .ref = ref, .model = provider.model, .base_url = provider.base_url,
-    .dialect = kit::ChatCompletionsDialect::Compatible,
-    .tool_calls = false, .multi_tool_calls = false};
-  if (testing) options.timeout = 12s;
+  std::function<kit::Async<std::string>()> token;
   if (!provider.api_key.empty()) {
-    options.bearer_token = [&provider]() -> kit::Async<std::string> {
+    token = [&provider]() -> kit::Async<std::string> {
       co_return kit::AgentResult<std::string>::Success(provider.api_key);
     };
   }
-  return take(kit::MakeChatCompletionsModel(std::move(options)));
+  auto options = [&]<class T>(T value) {
+    value.ref = ref;
+    value.model = provider.model;
+    value.base_url = provider.base_url;
+    value.tool_calls = value.multi_tool_calls = false;
+    if (testing) value.timeout = 12s;
+    if constexpr (requires { value.bearer_token; }) value.bearer_token = token;
+    else value.api_key = token;
+    return value;
+  };
+  if (provider.protocol == "responses")
+    return take(kit::MakeResponsesModel(options(kit::ResponsesOptions{})));
+  if (provider.protocol == "messages")
+    return take(kit::MakeMessagesModel(options(kit::MessagesOptions{})));
+  if (provider.protocol == "generate-content")
+    return take(kit::MakeGeminiGenerateContentModel(options(kit::GeminiGenerateContentOptions{})));
+  if (provider.protocol == "interactions")
+    return take(kit::MakeGeminiInteractionsModel(options(kit::GeminiInteractionsOptions{})));
+  if (provider.protocol == "chat-completions")
+    return take(kit::MakeChatCompletionsModel(options(kit::ChatCompletionsOptions{
+        .dialect = kit::ChatCompletionsDialect::Compatible})));
+  throw std::runtime_error("Unknown protocol");
 }
 
 kit::Async<kit::PolicyDecision> policy(kit::PolicyRequest request) {

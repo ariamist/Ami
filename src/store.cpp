@@ -33,7 +33,7 @@ public:
       auto text = reinterpret_cast<const char*>(sqlite3_column_text(stmt_.get(), col));
       return std::string(text, sqlite3_column_bytes(stmt_.get(), col));
     };
-    return {field(0), field(1), field(2), field(3), field(4), field(5), field(6)};
+    return {field(0), field(1), field(2), field(3), field(4), field(5), field(6), field(7), field(8)};
   }
 private:
   std::unique_ptr<sqlite3_stmt, decltype(&sqlite3_finalize)> stmt_{nullptr, sqlite3_finalize};
@@ -59,6 +59,9 @@ Store::Store(const std::string& path) {
   // Existing one-shot tasks become the first turn of separate conversations.
   if (!Query(db, "SELECT 1 FROM pragma_table_info('tasks') WHERE name='context'").next())
     check(sqlite3_exec(db, "ALTER TABLE tasks ADD COLUMN context TEXT", nullptr, nullptr, nullptr));
+  if (!Query(db, "SELECT 1 FROM pragma_table_info('tasks') WHERE name='provider'").next())
+    check(sqlite3_exec(db, "ALTER TABLE tasks ADD COLUMN provider TEXT NOT NULL DEFAULT '';"
+                          "ALTER TABLE tasks ADD COLUMN model TEXT NOT NULL DEFAULT '';", nullptr, nullptr, nullptr));
   check(sqlite3_exec(db, R"sql(
     UPDATE tasks SET context=id WHERE context IS NULL;
     CREATE INDEX IF NOT EXISTS tasks_by_context ON tasks(context);
@@ -68,10 +71,12 @@ Store::Store(const std::string& path) {
   )sql", nullptr, nullptr, nullptr));
 }
 
-Record Store::insert(const std::string& message, const std::string& prompt, const std::string& context) {
+Record Store::insert(const std::string& message, const std::string& prompt, const std::string& context,
+                     const Provider& provider) {
   std::unique_ptr<char, decltype(&g_free)> id(g_uuid_string_random(), g_free);
-  Query(db_.get(), "INSERT INTO tasks(id,message,prompt,context) VALUES(?,?,?,?)",
-        {id.get(), message, prompt, context.empty() ? std::string_view(id.get()) : std::string_view(context)}).next();
+  Query(db_.get(), "INSERT INTO tasks(id,message,prompt,context,provider,model) VALUES(?,?,?,?,?,?)",
+        {id.get(), message, prompt, context.empty() ? std::string_view(id.get()) : std::string_view(context),
+         provider.id, provider.model}).next();
   return find(id.get()).value();
 }
 
@@ -82,8 +87,8 @@ void Store::finish(const Record& record) {
 
 std::optional<Record> Store::find(const std::string& key, bool by_message) {
   Query query(db_.get(), by_message
-    ? "SELECT id,prompt,state,output,created,updated,context FROM tasks WHERE message=?"
-    : "SELECT id,prompt,state,output,created,updated,context FROM tasks WHERE id=?", {key});
+    ? "SELECT id,prompt,state,output,created,updated,context,provider,model FROM tasks WHERE message=?"
+    : "SELECT id,prompt,state,output,created,updated,context,provider,model FROM tasks WHERE id=?", {key});
   if (!query.next()) return {};
   return query.read();
 }
@@ -91,11 +96,11 @@ std::optional<Record> Store::find(const std::string& key, bool by_message) {
 std::vector<Record> Store::recent(bool grouped) {
   // The first message names a conversation. Its latest turn supplies status and ordering.
   Query query(db_.get(), grouped ? R"sql(
-    SELECT t.id,substr(root.prompt,1,96),t.state,'',t.created,t.updated,t.context
+    SELECT t.id,substr(root.prompt,1,96),t.state,'',t.created,t.updated,t.context,t.provider,t.model
     FROM (SELECT max(rowid) AS last FROM tasks GROUP BY context ORDER BY last DESC LIMIT 100) AS c
     JOIN tasks t ON t.rowid=c.last JOIN tasks root ON root.id=t.context
     ORDER BY t.rowid DESC
-  )sql" : "SELECT id,substr(prompt,1,96),state,'',created,updated,context FROM tasks "
+  )sql" : "SELECT id,substr(prompt,1,96),state,'',created,updated,context,provider,model FROM tasks "
           "ORDER BY rowid DESC LIMIT 100");
   std::vector<Record> rows;
   while (query.next()) rows.push_back(query.read());
@@ -105,7 +110,7 @@ std::vector<Record> Store::recent(bool grouped) {
 History Store::history(const std::string& context, const std::string& before, bool for_model) {
   // Page by an immutable task ID. Concurrent appends cannot shift an older page.
   Query query(db_.get(), R"sql(
-    SELECT id,prompt,state,output,created,updated,context FROM tasks
+    SELECT id,prompt,state,output,created,updated,context,provider,model FROM tasks
     WHERE context=?1 AND (?2='' OR rowid < (SELECT rowid FROM tasks WHERE id=?2 AND context=?1))
       AND (?3='all' OR state='COMPLETED')
     ORDER BY rowid DESC

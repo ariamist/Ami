@@ -29,7 +29,11 @@ std::string normalize(std::string url) {
   auto path = url.find('/', url.find("://") + 3);
   if (path == url.npos) return url;
   while (url.ends_with('/')) url.pop_back();
-  for (std::string_view suffix : {"/chat/completions", "/models"}) {
+  if (url.ends_with(":streamGenerateContent") || url.ends_with(":generateContent")) {
+    auto models = url.rfind("/models/");
+    if (models != url.npos && models >= path) url.resize(models);
+  }
+  for (std::string_view suffix : {"/chat/completions", "/responses", "/messages", "/interactions", "/models"}) {
     if (url.ends_with(suffix) && url.size() - suffix.size() >= path) {
       url.resize(url.size() - suffix.size());
       break;
@@ -55,6 +59,8 @@ Providers::Providers(const Config& config) : cfg_(config) {
       active_ = doc.at("active").get<std::string>();
       for (const auto& item : doc.at("providers")) {
         Provider p{item.at("id"), item.at("name"), item.at("baseUrl"), item.at("model"), item.at("apiKey")};
+        p.protocol = item.value("protocol", "chat-completions");
+        p.models = item.value("models", std::vector{p.model});
         check_key(cfg_, p.api_key);
         entries_.push_back(std::move(p));
       }
@@ -66,6 +72,7 @@ Providers::Providers(const Config& config) : cfg_(config) {
   if (model && *model && url && *url) {
     auto key = std::getenv("AMI_MODEL_API_KEY");
     Provider legacy{"legacy", "原有配置", url, model, key ? key : ""};
+    legacy.models = {model};
     while (legacy.base_url.ends_with('/')) legacy.base_url.pop_back();
     check_key(cfg_, legacy.api_key);
     validate_model(legacy);
@@ -80,11 +87,24 @@ const Provider& Providers::current() const {
   return it == entries_.end() ? empty : *it;
 }
 
-Json Providers::summary() const {
+std::optional<Provider> Providers::select(const std::string& id, const std::string& model) const {
+  auto it = std::ranges::find(entries_, id, &Provider::id);
+  if (it == entries_.end() || std::ranges::find(it->models, model) == it->models.end()) return {};
+  auto p = *it;
+  p.model = model;
+  return p;
+}
+
+Json Providers::summary(bool details) const {
   Json list = Json::array();
-  for (auto& p : entries_)
-    list.push_back({{"id", p.id}, {"name", p.name}, {"model", p.model},
-                    {"baseUrl", p.base_url}, {"hasKey", !p.api_key.empty()}});
+  for (auto& p : entries_) {
+    Json row{{"id", p.id}, {"name", p.name}, {"model", p.model}, {"models", p.models}, {"protocol", p.protocol}};
+    if (details) {
+      row["baseUrl"] = p.base_url;
+      row["hasKey"] = !p.api_key.empty();
+    }
+    list.push_back(std::move(row));
+  }
   return {{"providers", list}, {"active", active_}};
 }
 
@@ -95,10 +115,12 @@ Provider Providers::draft(const Json& data, bool listing) const {
     return data.at(name).get<std::string>();
   };
   Provider p{field("id"), field("name"), normalize(field("baseUrl")), field("model"), field("apiKey")};
+  if (data.contains("protocol")) p.protocol = field("protocol");
   if (data.contains("clearKey") && !data.at("clearKey").is_boolean()) throw InvalidProvider("配置格式有误。");
   if (!p.id.empty()) {
     auto saved = std::ranges::find(entries_, p.id, &Provider::id);
     if (saved == entries_.end()) throw InvalidProvider("供应商已删除，请重新打开设置。");
+    if (!data.contains("protocol")) p.protocol = saved->protocol;
     if (p.api_key.empty() && !data.value("clearKey", false) && !saved->api_key.empty()) {
       if (p.base_url != saved->base_url)
         throw InvalidProvider("地址已更改，请重新输入密钥或勾选清除密钥。");
@@ -106,10 +128,30 @@ Provider Providers::draft(const Json& data, bool listing) const {
     }
   }
   check_key(cfg_, p.api_key);
+  if (p.protocol != "chat-completions" && p.protocol != "responses" && p.protocol != "messages" &&
+      p.protocol != "generate-content" && p.protocol != "interactions")
+    throw InvalidProvider("请选择支持的 API 协议。");
   if (!listing) {
-    if (!clean(p.model, 256)) throw InvalidProvider("请填写模型 ID。");
-    try { validate_model(p); }
-    catch (...) { throw InvalidProvider("请检查 API 地址和模型 ID。"); }
+    auto add = [&](std::string id) {
+      if ((p.protocol == "generate-content" || p.protocol == "interactions") && id.starts_with("models/"))
+        id.erase(0, 7);
+      if (!clean(id, 256)) throw InvalidProvider("请填写模型 ID。");
+      if (std::ranges::find(p.models, id) != p.models.end()) return;
+      if (p.models.size() >= 128) throw InvalidProvider("每个供应商最多保存 128 个模型。");
+      p.model = id;
+      try { validate_model(p); }
+      catch (...) { throw InvalidProvider("请检查 API 地址、协议和模型 ID。"); }
+      p.models.push_back(std::move(id));
+    };
+    add(p.model);
+    if (data.contains("models")) {
+      if (!data.at("models").is_array()) throw InvalidProvider("模型列表格式有误。");
+      for (auto& id : data.at("models")) {
+        if (!id.is_string()) throw InvalidProvider("模型 ID 格式有误。");
+        add(id.get<std::string>());
+      }
+    }
+    p.model = p.models.front();
   }
   return p;
 }
@@ -142,6 +184,7 @@ void Providers::commit(std::vector<Provider> providers, std::string active) {
     Json list = Json::array();
     for (auto& p : providers)
       list.push_back({{"id", p.id}, {"name", p.name}, {"model", p.model},
+                      {"protocol", p.protocol}, {"models", p.models},
                       {"baseUrl", p.base_url}, {"apiKey", p.api_key}});
     auto text = Json{{"active", active}, {"providers", list}}.dump();
     auto flags = GFileSetContentsFlags(G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE);
@@ -157,7 +200,14 @@ huxerui::Task<Json> discover(const Provider& p) {
   huxerui::HttpRequest req{.url = p.base_url + "/models", .timeout = std::chrono::seconds(8),
     .max_response_bytes = 4 * 1024 * 1024, .redirect_policy = huxerui::HttpRedirectPolicy::Manual};
   req.headers.push_back({"Accept", "application/json"});
-  if (!p.api_key.empty()) req.headers.push_back({"Authorization", "Bearer " + p.api_key});
+  const bool gemini = p.protocol == "generate-content" || p.protocol == "interactions";
+  if (p.protocol == "messages") {
+    req.headers.push_back({"anthropic-version", "2023-06-01"});
+    if (!p.api_key.empty()) req.headers.push_back({"x-api-key", p.api_key});
+  } else if (!p.api_key.empty()) {
+    if (gemini) req.headers.push_back({"x-goog-api-key", p.api_key});
+    else req.headers.push_back({"Authorization", "Bearer " + p.api_key});
+  }
   auto sent = co_await client.SendAsync(std::move(req));
   if (!sent.Succeeded()) throw InvalidProvider("无法连接供应商，请检查地址和网络。");
   auto response = std::move(sent).Value();
@@ -168,10 +218,15 @@ huxerui::Task<Json> discover(const Provider& p) {
     auto body = co_await response.ReadStringAsync();
     if (body.Succeeded()) {
       auto doc = Json::parse(body.Value(), nullptr, false);
-      if (doc.contains("data") && doc.at("data").is_array()) {
-        for (const auto& item : doc.at("data")) {
-          if (!item.contains("id") || !item.at("id").is_string()) continue;
-          auto id = item.at("id").get<std::string>();
+      auto items = doc.find("data");
+      if (items == doc.end()) items = doc.find("models");
+      if (doc.is_array() || (items != doc.end() && items->is_array())) {
+        for (const auto& item : doc.is_array() ? doc : *items) {
+          auto field = item.is_string() ? &item : item.contains("id") ? &item.at("id") :
+                       item.contains("name") ? &item.at("name") : nullptr;
+          if (!field || !field->is_string()) continue;
+          auto id = field->get<std::string>();
+          if (gemini && id.starts_with("models/")) id.erase(0, 7);
           if (clean(id, 256) && (p.api_key.empty() || !id.contains(p.api_key))) ids.insert(id);
           if (ids.size() >= 2000) break;
         }

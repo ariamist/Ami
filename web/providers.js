@@ -1,17 +1,18 @@
-// Only presets that provide an OpenAI-compatible Chat Completions endpoint.
 const presets = [
+  ['自定义', ''],
   ['OpenAI', 'https://api.openai.com/v1'],
   ['DeepSeek', 'https://api.deepseek.com'],
   ['Qwen', 'https://dashscope.aliyuncs.com/compatible-mode/v1'],
   ['GLM', 'https://open.bigmodel.cn/api/paas/v4'],
   ['Kimi', 'https://api.moonshot.cn/v1'],
-  ['Gemini', 'https://generativelanguage.googleapis.com/v1beta/openai'],
+  ['Anthropic Claude', 'https://api.anthropic.com/v1', 'messages'],
+  ['Google Gemini', 'https://generativelanguage.googleapis.com/v1beta', 'generate-content'],
+  ['Gemini (OpenAI Chat)', 'https://generativelanguage.googleapis.com/v1beta/openai'],
   ['OpenRouter', 'https://openrouter.ai/api/v1'],
-  ['Ollama', 'http://127.0.0.1:11434/v1'],
-  ['自定义', '']
+  ['Ollama', 'http://127.0.0.1:11434/v1']
 ];
 let catalog, editing, pending;
-const hint = '测试会发送一条短消息，可能计费。切换供应商后，继续会话会将近期问答发送给新供应商。';
+const hint = '测试默认模型可能计费。切换供应商后继续对话会发送近期问答。';
 function feedback(text, style = '') {
   $('feedback').className = style;
   $('feedback').textContent = text;
@@ -34,7 +35,7 @@ function editProvider(item) {
       const button = make('button', '');
       button.setAttribute('aria-pressed', p === item);
       button.append(make('span', p.name, 'summary'));
-      if (p.id && p.id === catalog.active) button.append(make('small', '使用中'));
+      if (p.id && p.id === catalog.active) button.append(make('small', '默认'));
       button.onclick = () => editProvider(p);
       nav.append(button);
     }
@@ -43,7 +44,9 @@ function editProvider(item) {
   group('添加供应商', catalog.presets);
   $('editorTitle').textContent = item.id ? '编辑供应商' : '添加供应商';
   $('providerName').value = item.id || item.baseUrl ? item.name : '';
+  $('protocol').value = item.protocol || 'chat-completions';
   $('baseUrl').value = item.baseUrl;
+  $('extraModels').value = (item.models || []).filter(id => id !== item.model).join('\n');
   $('apiKey').value = '';
   $('apiKey').placeholder = item.hasKey ? '已保存，留空保留原密钥' : '无需鉴权时可留空';
   $('clearKey').checked = $('apiKey').disabled = false;
@@ -56,8 +59,8 @@ function editProvider(item) {
   feedback(hint);
 }
 function showCatalog(data) {
-  catalog = {...data, presets:presets.map(([name,baseUrl]) => ({name,baseUrl}))};
-  editProvider(data.providers.find(p => p.id === data.active) || data.providers[0] || catalog.presets[0]);
+  catalog = {...data, presets:presets.map(([name,baseUrl,protocol]) => ({name,baseUrl,protocol}))};
+  editProvider(data.providers.find(p => p.id === data.active) || data.providers[0] || catalog.presets[1]);
   $('accounts').querySelector('[aria-pressed=true]').scrollIntoView({block:'nearest',inline:'nearest'});
 }
 async function updateSettings(action) {
@@ -66,17 +69,17 @@ async function updateSettings(action) {
   feedback(({test:'正在测试模型…', models:'正在获取模型列表…', save:'正在保存…', delete:'正在删除…'})[action] || '正在读取配置…');
   try {
     const payload = action && {action, id:editing.id || '', name:$('providerName').value.trim(),
+      protocol:$('protocol').value, models:extraModels(),
       baseUrl:$('baseUrl').value.trim(), model:$('modelId').value.trim(),
       apiKey:$('apiKey').value.trim(), clearKey:$('clearKey').checked};
     const data = await request('/api/providers', payload);
     if (pending !== round) return;
     if (action === 'models') {
       const list = $('modelList');
-      list.replaceChildren(new Option('选择模型（' + data.models.length + '）',''),
+      list.replaceChildren(new Option('选择或追加模型（' + data.models.length + '）',''),
         ...data.models.map(id => new Option(id, id)));
       list.hidden = false;
-      if (data.models.includes(payload.model)) list.value = payload.model;
-      else if (!payload.model && data.models.length === 1) $('modelId').value = list.value = data.models[0];
+      if (!payload.model && data.models.length === 1) $('modelId').value = list.value = data.models[0];
       feedback(hint);
     } else if (action === 'test') {
       feedback('连接成功，模型已正常回复。', 'success');
@@ -100,22 +103,32 @@ async function updateSettings(action) {
   }
 }
 function openSettings() {
+  closePicker();
   if (mobile.matches) sidebar(false);
   $('providers').showModal();
   updateSettings();
 }
 $('providers').oncancel = e => { e.preventDefault(); closeSettings(); };
 $('closeSettings').onclick = closeSettings;
-$('setupButton').onclick = $('settings').onclick = $('mode').onclick = openSettings;
+$('settings').onclick = openSettings;
 $('clearKey').onchange = () => {
   $('apiKey').disabled = $('clearKey').checked;
   $('apiKey').value = '';
 };
 $('providerForm').oninput = e => {
-  if (['baseUrl','apiKey','clearKey'].includes(e.target.id)) $('modelList').hidden = true;
+  if (['protocol','baseUrl','apiKey','clearKey'].includes(e.target.id)) $('modelList').hidden = true;
   feedback(hint);
 };
-$('modelList').onchange = () => { if ($('modelList').value) $('modelId').value = $('modelList').value; };
+function extraModels() {
+  return $('extraModels').value.split('\n').map(id => id.trim()).filter(Boolean);
+}
+$('modelList').onchange = () => {
+  const id = $('modelList').value, main = $('modelId').value.trim();
+  if (!id) return;
+  if (!main) $('modelId').value = id;
+  else if (id !== main) $('extraModels').value = [...new Set([...extraModels(), id])].join('\n');
+  $('modelList').value = '';
+};
 $('fetchModels').onclick = () => updateSettings('models');
 $('testModel').onclick = () => updateSettings('test');
 $('providerForm').onsubmit = e => { e.preventDefault(); updateSettings('save'); };

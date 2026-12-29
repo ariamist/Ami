@@ -13,7 +13,8 @@ class Providers {
 public:
   explicit Providers(const Config& config);
   const Provider& current() const;
-  nlohmann::json summary() const;
+  nlohmann::json summary(bool details = true) const;
+  std::optional<Provider> select(const std::string& id, const std::string& model) const;
   Provider draft(const nlohmann::json& data, bool listing) const;
   void save(Provider provider);
   void remove(const std::string& id);

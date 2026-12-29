@@ -75,6 +75,10 @@ document.addEventListener('click', e => {
 function disconnect(message = '') {
   ++generation;
   closeSettings();
+  closePicker();
+  choices.clear();
+  models = undefined;
+  $('mode').title = '';
   configured = false;
   $('settings').hidden = true;
   ++detailVersion;
@@ -88,7 +92,7 @@ function disconnect(message = '') {
   for (const id of ['dashboard','controls','history','logout','detail','state','more']) $(id).hidden = true;
   $('guest').hidden = $('login').hidden = false;
   $('list').replaceChildren();
-  for (const id of ['id','time','state','notice','mode']) $(id).textContent = '';
+  for (const id of ['id','time','state','notice','modelName']) $(id).textContent = '';
   $('filter').value = $('search').value = $('token').value = $('draft').value = '';
   $('sync').className = '';
   $('sync').textContent = '未连接';
@@ -132,6 +136,7 @@ function renderList() {
 }
 
 function choose(id) {
+  closePicker();
   if (id !== selected || !id) {
     ++selectionVersion;
     if (selected !== id) {
@@ -253,11 +258,11 @@ async function refresh(force = false) {
     configured = data.configured;
     $('settings').hidden = !data.canConfigure;
     $('setup').hidden = !data.canSubmit || configured;
-    $('setupButton').hidden = !data.canConfigure;
+    $('setupGuide').hidden = !data.canConfigure;
     $('awaitAdmin').hidden = data.canConfigure;
     $('composer').hidden = !data.canSubmit || !configured;
-    $('mode').disabled = !data.canConfigure;
-    $('mode').textContent = data.demo ? 'Ami · 回显演示' : data.model;
+    if (JSON.stringify(models) !== JSON.stringify(data.catalog)) closePicker();
+    models = data.catalog;
     if (first || ready !== configured) adjust();
     if (first) {
       connected = true;
@@ -278,6 +283,7 @@ async function refresh(force = false) {
       adjust();
       renderList();
     }
+    adjust();
     await details();
   } catch (error) {
     if (refreshing === round) offline(error);
@@ -299,7 +305,8 @@ function adjust() {
   draft.style.height = Math.max(40, Math.min(110,draft.scrollHeight)) + 'px';
   const waiting = busy();
   draft.placeholder = waiting ? '等待本轮结束后发送…' : selected ? '继续当前会话…' : '给 Ami 发送消息';
-  $('send').disabled = sending || waiting || !draft.value.trim();
+  const missing = updatePicker();
+  $('send').disabled = sending || waiting || missing || !draft.value.trim();
 }
 $('draft').oninput = adjust;
 $('draft').onkeydown = e => {
@@ -312,12 +319,16 @@ $('composer').onsubmit = async e => {
   e.preventDefault();
   const draft = $('draft'), text = draft.value.trim(), version = generation;
   if (!writable || !configured || sending || busy() || !text) return;
+  if (updatePicker()) return;
+  const choice = currentChoice();
   const context = selected, selection = selectionVersion;
   // Reuse the message ID when a submit may have succeeded before transport failure.
-  if (retry?.text !== text || retry?.context !== context) retry = {text, context, id:uuid()};
+  if (retry?.text !== text || retry?.context !== context || retry.choice?.model !== choice?.model ||
+      retry.choice?.providerId !== choice?.providerId) retry = {text, context, choice, id:uuid()};
   const params = {message:{messageId:retry.id,role:'ROLE_USER',parts:[{text}]},
                   configuration:{returnImmediately:true}};
   if (context) params.message.contextId = context;
+  if (choice) params.metadata = {'ami.model':choice};
   if (new TextEncoder().encode(JSON.stringify(params)).length > 65300) {
     $('notice').textContent = '任务内容过长，请拆分后再试。';
     return;
@@ -328,6 +339,7 @@ $('composer').onsubmit = async e => {
   try {
     const {task} = await rpc('SendMessage', params);
     if (version !== generation) return;
+    choices.delete(context);
     if (selection !== selectionVersion) {
       if (drafts.get(context)?.trim() === text) drafts.delete(context);
       if (context && selected === context && draft.value.trim() === text) draft.value = '';
@@ -345,6 +357,10 @@ $('composer').onsubmit = async e => {
     if (version !== generation) return;
     if (error === unauthorized) return disconnect(error.message);
     if (selection !== selectionVersion) return;
+    if (error.code === -32012) {
+      $('notice').textContent = '模型已变更，请重新选择。';
+      return refresh(true);
+    }
     if (error.code === -32011) {
       $('notice').textContent = '本轮还在执行，结束后可继续发送。';
       return refresh(true);
@@ -392,6 +408,7 @@ $('copy').onclick = () => copyText($('copy'), $('id').textContent);
 document.addEventListener('keydown', e => {
   if ($('providers').open) return;
   if (e.key === 'Escape') {
+    if (!$('picker').hidden) { closePicker(); $('mode').focus(); return; }
     popup();
     if (mobile.matches) sidebar(false);
   }

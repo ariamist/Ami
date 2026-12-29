@@ -17,7 +17,7 @@ sudo systemctl status ami-podman --no-pager
 sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/podman.env
 ```
 
-升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌。旧版已有的 `/etc/ami/rocky.env` 保留在原处，安装器会创建指向该文件的 `/etc/ami/podman.env` 符号链接。重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.3` 等具体标签路径。
+升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌。旧版已有的 `/etc/ami/rocky.env` 保留在原处，安装器会创建指向该文件的 `/etc/ami/podman.env` 符号链接。重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.4` 等具体标签路径。
 
 ## 离线安装
 
@@ -39,9 +39,10 @@ ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server
 ```
 
 1. 在浏览器打开 http://127.0.0.1:8765，输入服务器上 `sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env` 输出中等号后的值。尚未配置模型时会自动打开「模型供应商」。
-2. 选择供应商预设，或点「自定义」填写 API 根地址。支持流式 OpenAI Chat Completions。远程模型使用 HTTPS，服务器本机 Ollama 可使用 `http://127.0.0.1:11434/v1`。
-3. 填入供应商 API 密钥，免鉴权服务可留空。点「获取模型」后选择模型，或直接填写模型 ID。「测试连接」会发送一条短消息，可能产生少量费用，测试不会出现在历史里。
-4. 点「保存并启用」。新任务立即使用选中的模型，正在执行的任务沿用原配置。以后可从侧栏或输入框下方的模型名打开设置，切换已保存的供应商。删除当前供应商后需要手动启用另一个。
+2. 选择供应商预设，或点「自定义」填写 API 根地址。按服务选择流式协议 OpenAI Chat Completions、OpenAI Responses、Claude Messages、Gemini GenerateContent 或 Gemini Interactions。远程模型使用 HTTPS，服务器本机 Ollama 可使用 `http://127.0.0.1:11434/v1`。
+3. 填入供应商 API 密钥，免鉴权服务可留空。点「获取模型」选择默认模型，再选可追加其他模型。也可手动填写默认模型 ID 和其他可选模型 ID，每行一个。「测试连接」会发送一条短消息，可能产生少量费用，测试不会出现在历史里。
+4. 点「保存并启用」。新会话和普通 Ariamist 任务使用服务器默认模型。正在执行的任务沿用原配置。以后在左下角「模型供应商」管理配置，删除默认供应商后需要手动启用另一个。
+5. 输入框下方的模型名只用于选择模型，支持分组、平铺和搜索。发送后会话记住该模型。切换供应商后继续对话会把近期问答发给新供应商。旧版配置升级后沿用 Chat Completions。
 
 旧版的 `AMI_MODEL_BASE_URL`、`AMI_MODEL` 和 `AMI_MODEL_API_KEY` 在网页首次保存或删除前继续生效。之后以网页配置为准，删除的供应商不会在重启时自动恢复。旧环境文件中的密钥不会自动清除，确认迁移后可自行移除这些旧变量。
 
@@ -77,7 +78,7 @@ sudo systemctl disable --now ami-podman
 在干净的 Ubuntu 24.04 x86_64 环境中安装[构建依赖](../../README.md#构建和验证)、Podman、binutils、glib-networking、ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，请设置 AGENTKIT_SRC、JSON_SRC 指向对应源码目录。
 
 ```bash
-tag=v0.1.3
+tag=v0.1.4
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMI_VERSION="${tag#v}"
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure

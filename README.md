@@ -6,7 +6,7 @@ Ami 是运行在 Linux 上的 C++23 文本 Agent。用 [Ariamist](https://github
 
 ```text
 Ariamist ──── A2A 1.0 JSON-RPC ──┐
-                                ├── Ami ── AgentKit ── Chat Completions 模型
+                                ├── Ami ── AgentKit ── OpenAI / Claude / Gemini 等模型
 浏览器 ── 聊天工作台与只读查看 ────────┘    └── SQLite
 ```
 
@@ -32,7 +32,7 @@ cd Ami
 网页沿用 Ariamist 的浅色、深色与跟随系统主题。左侧是最近会话，中央按顺序展示每轮原文和回复。点击标题栏的详情图标可以复制最新一轮的任务 ID。窄屏点击左上角的侧栏图标打开会话列表。
 
 - 用服务令牌登录时，可以在底部输入框委派任务。Enter 发送，Shift+Enter 换行。同一会话可连续追问，等本轮完成或点「取消任务」后即可发送下一条消息。点击「新建会话」可独立开始新话题。
-- 升级前的每项任务都会保留为单独的会话，可点击后继续。每次追问会向当前模型发送本会话最近成功的最多 16 轮完整问答（合计最多 256 KiB），跳过失败和取消的轮次。切换供应商后继续会话也会把这些内容发给新供应商。长会话可点击「加载更早的消息」查看更早记录。
+- 从 v0.1.2 或更早版本升级时，每项任务会保留为单独的会话，可点击后继续。每次追问会向当前模型发送本会话最近成功的最多 16 轮完整问答（合计最多 256 KiB），跳过失败和取消的轮次。切换供应商后继续会话也会把这些内容发给新供应商。长会话可点击「加载更早的消息」查看更早记录。
 - 用只读令牌登录时，只展示任务记录和结果。服务端也会拒绝该令牌的 RPC 请求。
 - Ctrl+K 搜索任务，Ctrl+B 开合侧栏，Esc 关闭弹层。macOS 使用 ⌘。外观偏好存储在本机，令牌不会写入浏览器存储。
 
@@ -62,7 +62,20 @@ ctest --test-dir build --output-on-failure
 
 正式运行设置 `AMI_TOKEN` 后即可启动 `./build/ami`。建议另设独立的 `AMI_ADMIN_TOKEN`。服务不自动读取当前目录的 .env 文件，详见[配置示例](deploy/ami.env.example)。演示模式固定使用回显模型。
 
-用管理令牌登录网页，未配置时会自动打开「模型供应商」。选择预设或自定义 API 根地址，填写密钥，点击「获取模型」或手动填写模型 ID。可先点「测试连接」发送一条可能计费的短消息，再点「保存并启用」。支持流式 OpenAI Chat Completions，远程模型使用 HTTPS，本机可用回环 HTTP 地址。以后可从侧栏或输入框下方切换供应商，新任务立即生效。
+用管理令牌登录后，在左下角「模型供应商」中添加或编辑服务。首次未配置时会自动打开。选择预设或「自定义」，选择 API 协议，填写根地址和密钥。远程地址使用 HTTPS，本机可用回环 HTTP。以下协议均需支持 SSE 流式文本回复。
+
+| API 协议 | 根地址示例 | 自动追加的请求路径 |
+| --- | --- | --- |
+| OpenAI Chat Completions | `https://api.openai.com/v1` | `/chat/completions` |
+| OpenAI Responses | `https://api.openai.com/v1` | `/responses` |
+| Claude Messages | `https://api.anthropic.com/v1` | `/messages` |
+| Gemini GenerateContent | `https://generativelanguage.googleapis.com/v1beta` | `/models/{模型 ID}:streamGenerateContent?alt=sse` |
+| Gemini Interactions | `https://generativelanguage.googleapis.com/v1beta` | `/interactions` |
+
+- 点击「获取模型」，首次选择填入空白的默认模型，后续选择追加到「其他可选模型 ID」。也可直接填写，每行一个。每个供应商最多保存 128 个模型。「测试连接」会向默认模型发送一条可能计费的短消息。
+- 「保存并启用」设置服务器默认模型，用于新会话和未指定模型的 A2A 请求。旧版供应商沿用 Chat Completions 和原有模型。
+- 点击输入框下方的模型名，按供应商分组或平铺搜索已保存的模型。管理令牌和服务令牌均可选择。发送后会话会记住本轮模型，切换不会更改服务器默认值。模型已移除时需重新选择。跨供应商追问会分享近期问答。
+- 可选的 A2A `SendMessage` 扩展 `params.metadata["ami.model"]` 接受 `{"providerId":"供应商 ID","model":"模型 ID"}`。仅允许 `GET /api/conversations` 中 `catalog` 列出的组合。只读令牌无法获取该列表。
 
 网页设置单独保存到 `<AMI_DB>.providers.json`，文件权限为 0600，含明文 API 密钥，请保护数据目录和备份。浏览器不会取回已保存的密钥。网页首次保存或删除前，旧版环境变量继续生效。
 
@@ -100,8 +113,8 @@ sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env
 仅推送标签且全部测试通过后自动发布 GitHub Release，包含 `ami-linux-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在 Ubuntu、Fedora 和 Rocky Linux 的新环境中执行公开安装脚本，检查版本和初始配置。
 
 ```bash
-git tag -a v0.1.4 -m "Ami v0.1.4"
-git push origin v0.1.4
+git tag -a v0.1.5 -m "Ami v0.1.5"
+git push origin v0.1.5
 ```
 
 请使用 `vX.Y.Z` 格式。含连字符的标签（如 `v0.2.0-rc.1`）发布为预发布版，稳定版一键安装命令不会选中它。标签去掉开头的 v 后用作容器镜像和 Agent Card 版本。
