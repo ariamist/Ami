@@ -159,20 +159,33 @@ jobs:
           fi
 
   verify-installer:
-    name: Verify public installer
+    name: Verify public installer on ${{ matrix.distro }}
     needs: publish
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions: {}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Ubuntu 24.04
+            image: native
+          - distro: Fedora 45
+            image: docker.io/library/fedora:45
+          - distro: Rocky Linux 9
+            image: quay.io/rockylinux/rockylinux:9
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install from the published tag without model credentials
+        env:
+          IMAGE: ${{ matrix.image }}
         run: |
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
-          set -o pipefail
-          curl --proto '=https' --proto-redir '=https' -fsSL --retry 5 --retry-all-errors "$url/install.sh" | sudo bash
-          sudo systemctl is-active ami-podman
-          curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
-          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/podman.env)
-          curl -fsS -H "Authorization: Bearer $admin" http://127.0.0.1:8765/api/providers |
-            jq -e '.active == "" and .providers == []'
-          sudo systemctl disable --now ami-podman
+          if [[ $IMAGE == native ]]; then
+            sudo bash tests/public-install.sh "$url" "${GITHUB_REF_NAME#v}"
+          else
+            bash tests/distro.sh "$IMAGE" "$url" "${GITHUB_REF_NAME#v}"
+          fi

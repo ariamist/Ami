@@ -12,7 +12,7 @@ RUN if command -v apt-get >/dev/null; then \
       dnf install -y systemd dbus jq tar gzip diffutils; \
     fi
 # Avoid overlay-on-overlay during nested Podman tests. Production uses host defaults.
-RUN mkdir -p /etc/containers && printf '[storage]\ndriver="vfs"\nrunroot="/run/containers/storage"\ngraphroot="/var/lib/containers/storage"\n' >/etc/containers/storage.conf
+RUN mkdir -p /opt /etc/containers && printf '[storage]\ndriver="vfs"\nrunroot="/run/containers/storage"\ngraphroot="/var/lib/containers/storage"\n' >/etc/containers/storage.conf
 CMD ["/sbin/init"]
 DOCKER
 machine=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp ami-ci-system)
@@ -27,12 +27,11 @@ for _ in {1..60}; do
 done
 docker exec "$machine" systemctl show --property=Version --value
 docker exec "$machine" cat /etc/os-release
-docker cp tests/install.sh "$machine:/tmp/test.sh"
-docker cp dist/ami-linux-x86_64.tar.gz "$machine:/tmp/bundle.tar.gz"
-docker exec "$machine" bash -ec '
-  if command -v podman; then echo "Expected a clean test system" >&2; exit 1; fi
-  cd /tmp
-  tar -xzf bundle.tar.gz
-  cd ami-linux-x86_64
-  bash /tmp/test.sh
-'
+if (( $# == 3 )); then
+  docker exec "$machine" bash -ec 'command -v curl || dnf install -y curl'
+  docker exec -i "$machine" bash -s -- "$2" "$3" <tests/public-install.sh
+  exit 0
+fi
+docker exec "$machine" bash -ec 'if command -v podman; then echo "Expected a clean test system" >&2; exit 1; fi'
+docker exec -i "$machine" tar -xzf - -C /opt <dist/ami-linux-x86_64.tar.gz
+docker exec -i -w /opt/ami-linux-x86_64 "$machine" bash -s <tests/install.sh
