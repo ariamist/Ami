@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="{{lang}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {{detect}}
+  <script>
+    try {
+      const saved = localStorage.getItem('ami.site.theme');
+      if (saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+        document.documentElement.classList.add('dark');
+    } catch {}
+  </script>
+  <title>{{title}}</title>
+  <meta name="description" content="{{description}}">
+  <meta name="theme-color" content="#f7fbff">
+  <meta property="og:title" content="{{title}}">
+  <meta property="og:description" content="{{shareDescription}}">
+  <meta property="og:image" content="https://ariamist.github.io/Ami/tasks-light.png">
+  <meta property="og:locale" content="{{locale}}">
+  <meta property="og:type" content="website">
+  <link rel="canonical" href="https://ariamist.github.io/Ami/{{file}}">
+  <link rel="alternate" hreflang="zh-CN" href="https://ariamist.github.io/Ami/zh.html">
+  <link rel="alternate" hreflang="en" href="https://ariamist.github.io/Ami/en.html">
+  <link rel="alternate" hreflang="x-default" href="https://ariamist.github.io/Ami/">
+  <link rel="icon" href="./ami.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./site.css?v={{styleVersion}}">
+  <script src="./site.js?v={{scriptVersion}}" defer></script>
+</head>
+<body id="top">
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+    <symbol id="github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .6a11.8 11.8 0 0 0-3.73 23c.59.1.81-.25.81-.57v-2.2c-3.3.71-4-1.39-4-1.39-.54-1.38-1.32-1.74-1.32-1.74-1.08-.74.08-.73.08-.73 1.19.09 1.82 1.23 1.82 1.23 1.06 1.81 2.78 1.3 3.46.99.11-.77.42-1.3.76-1.6-2.64-.3-5.41-1.31-5.41-5.89 0-1.3.46-2.36 1.22-3.2-.12-.3-.53-1.52.12-3.16 0 0 1-.32 3.27 1.22a11.3 11.3 0 0 1 5.96 0c2.27-1.54 3.27-1.22 3.27-1.22.65 1.64.24 2.86.12 3.16.76.84 1.22 1.9 1.22 3.2 0 4.59-2.78 5.58-5.43 5.88.43.37.81 1.09.81 2.2v3.25c0 .32.22.68.82.57A11.8 11.8 0 0 0 12 .6Z"/></symbol>
+    <symbol id="system" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="3"/><path d="M12 17v4m-5 0h10"/></symbol>
+    <symbol id="moon" viewBox="0 0 24 24"><path d="M20.8 13.7A9 9 0 0 1 10.3 3.2 9 9 0 1 0 20.8 13.7Z"/></symbol>
+    <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
+    <symbol id="server" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 6.5h.2M6 17.5h.2M15 6.5h3m-3 11h3"/></symbol>
+    <symbol id="panel" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16"/></symbol>
+    <symbol id="nodes" viewBox="0 0 24 24"><rect x="2" y="8" width="7" height="8" rx="2"/><rect x="15" y="2" width="7" height="7" rx="2"/><rect x="15" y="15" width="7" height="7" rx="2"/><path d="M9 12h1q2 0 2-2V7q0-2 2-2h1M9 12h1q2 0 2 2v3q0 2 2 2h1"/></symbol>
+    <symbol id="tune" viewBox="0 0 24 24"><circle cx="8" cy="7" r="3"/><circle cx="16" cy="17" r="3"/><path d="M2 7h3m6 0h11M2 17h11m6 0h3"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="3"/><path d="M15 5a2 2 0 0 0-2-2H6a3 3 0 0 0-3 3v7a2 2 0 0 0 2 2"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+    <symbol id="zoom" viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img width="36" height="36" src="./ami.svg" alt="">Ami</a>
+      <nav id="navigation" aria-label="{{nav}}">
+        <a href="#workspace">{{workNav}}</a><a href="#install">{{installation}}</a><a href="#faq">{{questions}}</a>
+        <a href="https://github.com/ariamist/Ami/blob/main/deploy/linux/README.md">{{docs}} <svg><use href="#out"/></svg></a>
+      </nav>
+      <div class="tools">
+        <a id="language" lang="{{other}}" hreflang="{{other}}" href="./{{otherFile}}">{{language}}</a>
+        <label class="appearance" title="{{appearance}}">
+          <svg aria-hidden="true"><use href="#system"/></svg>
+          <select id="theme" aria-label="{{appearance}}">
+            <option value="system">{{system}}</option>
+            <option value="light">{{light}}</option>
+            <option value="dark">{{dark}}</option>
+          </select>
+        </label>
+        <a class="repo" href="https://github.com/ariamist/Ami"><svg><use href="#github"/></svg> GitHub</a>
+        <button id="menu" aria-controls="navigation" aria-expanded="false" aria-label="{{menu}}"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section class="hero">
+      <div class="wrap intro">
+        <div class="pitch">
+          <div class="eyebrow">AMI &nbsp; / &nbsp; LINUX AGENT</div>
+          <h1>{{headline}}</h1>
+          <p>{{intro}}</p>
+          <div class="buttons">
+            <a class="button primary" href="#install">{{start}} <svg><use href="#arrow"/></svg></a>
+            <a class="button" href="#workspace"><svg><use href="#panel"/></svg>{{preview}}</a>
+          </div>
+          <div class="platforms"><span>Ubuntu</span><span>Fedora</span><span>Rocky Linux</span><span>x86_64</span></div>
+        </div>
+        <img class="machine" src="./server.svg" width="700" height="540" alt="{{illustration}}">
+      </div>
+    </section>
+    <div class="wrap features">
+      <article><svg><use href="#server"/></svg><div><h2>{{serverTitle}}</h2><p>{{serverText}}</p></div></article>
+      <article><svg><use href="#nodes"/></svg><div><h2>{{clientTitle}}</h2><p>{{clientText}}</p></div></article>
+      <article><svg><use href="#tune"/></svg><div><h2>{{modelTitle}}</h2><p>{{modelText}}</p></div></article>
+    </div>
+    <section class="workspace" id="workspace">
+      <div class="wrap">
+        <div class="eyebrow">{{previewLabel}}</div>
+        <h2>{{workspaceTitle}}</h2>
+        <div class="switch" role="group" aria-label="{{previewGroup}}">
+          <button data-preview="tasks" data-caption="{{tasksCaption}}" data-alt="{{tasksAlt}}" aria-pressed="true">{{tasks}}</button>
+          <button data-preview="models" data-caption="{{modelsCaption}}" data-alt="{{modelsAlt}}" aria-pressed="false">{{models}}</button>
+          <button data-preview="viewer" data-caption="{{viewerCaption}}" data-alt="{{viewerAlt}}" aria-pressed="false">{{viewer}}</button>
+        </div>
+        <p id="caption" aria-live="polite">{{tasksCaption}}</p>
+        <a class="screen" id="screen" href="./tasks-light.png" target="_blank" rel="noopener" title="{{openImage}}">
+          <img id="shot" width="1695" height="1029" src="./tasks-light.png" alt="{{tasksAlt}}">
+          <span><svg><use href="#zoom"/></svg>{{enlarge}}</span>
+        </a>
+      </div>
+    </section>
+    <section class="wrap setup" id="install">
+      <div class="guide">
+        <div class="eyebrow">{{installLabel}}</div>
+        <h2>{{installation}}</h2>
+        <p>{{requirements}}</p>
+        <a class="textlink" href="https://github.com/ariamist/Ami/blob/main/deploy/linux/README.md">{{guide}} <svg><use href="#out"/></svg></a>
+      </div>
+      <ol>
+        <li>
+          <h3>{{step1}}</h3>
+          <p>{{distros}}</p>
+          <div class="command"><code>curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash</code></div>
+          <p>{{tokens}}</p>
+          <div class="command"><code>sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/podman.env</code></div>
+        </li>
+        <li>
+          <h3>{{step2}}</h3>
+          <p>{{tunnel}}</p>
+          <div class="command"><code>ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server</code></div>
+        </li>
+        <li>
+          <h3>{{step3}}</h3>
+          <p>{{configure}}</p>
+          <p>{{ariamist}}</p>
+        </li>
+      </ol>
+      <span id="copied" role="status" data-label="{{copy}}" data-success="{{copied}}" data-error="{{select}}"></span>
+    </section>
+    <section id="faq" class="wrap faq">
+      <h2>{{questions}}</h2>
+      <div>
+        <details><summary>{{shellQ}}</summary><p>{{shellA}}</p></details>
+        <details><summary>{{modelsQ}}</summary><p>{{modelsA}}</p></details>
+        <details><summary>{{privacyQ}}</summary><p>{{privacyA}}</p></details>
+        <details><summary>{{viewerQ}}</summary><p>{{viewerA}}</p></details>
+        <details><summary>{{upgradeQ}}</summary><p>{{upgradeA}}</p></details>
+      </div>
+    </section>
+  </main>
+  <footer><div class="wrap"><a class="brand" href="#top"><img src="./ami.svg" width="28" height="28" alt="">Ami</a>
+    <a id="automatic" href="./">{{auto}}</a>
+    <a href="https://github.com/ariamist/Ami/blob/main/LICENSE">MIT License</a>
+    <a href="https://github.com/ariamist/Ami/releases/latest">{{releases}}</a>
+    <a href="https://github.com/ariamist/Ami/issues">{{issues}}</a>
+    <a href="https://ariamist.github.io/ariamist/{{ariamistPath}}">Ariamist <svg><use href="#out"/></svg></a>
+  </div></footer>
+</body>
+</html>
