@@ -11,14 +11,15 @@ RUN if command -v apt-get >/dev/null; then \
     else \
       dnf install -y systemd dbus jq tar gzip diffutils; \
     fi
-# Avoid overlay-on-overlay during nested Podman tests. Production uses host defaults.
-RUN mkdir -p /opt /etc/containers && printf '[storage]\ndriver="vfs"\nrunroot="/run/containers/storage"\ngraphroot="/var/lib/containers/storage"\n' >/etc/containers/storage.conf
+RUN mkdir -p /opt
 CMD ["/sbin/init"]
 DOCKER
-machine=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp ami-ci-system)
+# An anonymous volume gives nested Podman a real backing filesystem for overlay.
+machine=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
+  --volume /var/lib/containers ami-ci-system)
 cleanup() {
   if [[ $? != 0 ]]; then docker logs --tail 100 "$machine" || true; fi
-  docker rm -f "$machine" >/dev/null
+  docker rm -fv "$machine" >/dev/null
 }
 trap cleanup EXIT
 for _ in {1..60}; do

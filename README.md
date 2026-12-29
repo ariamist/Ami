@@ -92,7 +92,7 @@ sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env
 
 ## 发布新版本
 
-[GitHub Actions](.github/workflows/release.yml) 在 main 推送、Pull Request、手动运行或推送标签时构建一次通用镜像。在 Ubuntu 24.04 运行器上原生运行集成测试、systemd 首装和升级，随后在六个独立发行版容器中启动 systemd，安装 Podman 并验证同一个包。矩阵覆盖 Ubuntu 24.04 / 26.04、Fedora 44 / 45、Rocky Linux 9 / 10。容器共享运行器内核，嵌套 Podman 使用 VFS，部署时沿用主机存储驱动。
+[GitHub Actions](.github/workflows/release.yml) 在 main 推送、Pull Request、手动运行或推送标签时构建一次通用镜像。在 Ubuntu 24.04 运行器上原生运行集成测试、systemd 首装和升级，随后在六个独立发行版容器中启动 systemd，安装 Podman 并验证同一个包。矩阵覆盖 Ubuntu 24.04 / 26.04、Fedora 44 / 45、Rocky Linux 9 / 10。容器共享运行器内核，Podman 使用独立测试卷和各发行版默认的存储驱动。
 
 仅推送标签且全部测试通过后自动发布 GitHub Release，包含 `ami-linux-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在 Ubuntu、Fedora 和 Rocky Linux 的新环境中执行公开安装脚本，检查版本和初始配置。
 
