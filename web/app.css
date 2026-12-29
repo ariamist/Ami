@@ -91,18 +91,21 @@ h1 {font-size:14px; font-weight:600}
 #stream {flex:1; overflow:auto; min-height:0; padding:0 24px}
 #empty {min-height:100%}
 article,footer {max-width:840px; width:100%; margin:0 auto}
-article {padding:36px 0 40px}
-.question {display:flex; justify-content:flex-end; margin-bottom:32px}
+article {padding:26px 0 22px}
+#older {display:flex; margin:0 auto 24px; padding:0 12px; color:var(--blue); font-size:13px}
+#stream {overflow-anchor:none}
+.turn+.turn {margin-top:22px}
+.question {display:flex; justify-content:flex-end; margin-bottom:20px}
 pre {font:15px/1.8 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere}
-#prompt {padding:10px 16px; border-radius:16px; background:var(--sidebar); max-width:85%}
+.prompt {padding:10px 16px; border-radius:16px; background:var(--sidebar); max-width:85%}
 .reply {display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px}
 .avatar {width:28px; height:28px; background:var(--tint); color:var(--blue)}
 .reply h2 {font-size:15px; line-height:28px; font-weight:600}
-#output {margin:6px 0 10px}
+.output {margin:6px 0 10px}
 .actions {gap:10px}
 .actions svg {width:16px; height:16px}
-#copyResult {margin-left:-7px}
-#stop {color:var(--danger); padding:0 8px}
+.copyResult {margin-left:-7px}
+.stop {color:var(--danger); padding:0 8px}
 footer {width:min(calc(100% - 48px),840px); margin-bottom:22px}
 #notice {font-size:13px; text-align:center; margin:6px 0}
 #composer {padding:14px 12px 10px 16px}

@@ -11,7 +11,7 @@ const presets = [
   ['自定义', '']
 ];
 let catalog, editing, pending;
-const hint = '测试会向模型发送一条短消息，可能产生少量费用。';
+const hint = '测试会发送一条短消息，可能计费。切换供应商后，继续会话会将近期问答发送给新供应商。';
 function feedback(text, style = '') {
   $('feedback').className = style;
   $('feedback').textContent = text;

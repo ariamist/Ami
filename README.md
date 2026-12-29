@@ -24,14 +24,15 @@ cd Ami
 
 1. 在 Ariamist 的「设置 → Ami」或「Ami → 管理连接」添加 `http://127.0.0.1:8765`，连接并核对名片。令牌填写 `build/demo/client.token` 的内容，省略 `Bearer` 前缀。
 2. 在左侧「Ami」委派一项任务，等候回显。也可以提交后立即取消。
-3. 浏览器打开同一地址，输入 `build/demo/viewer.token` 中的只读令牌。网页每 3 秒刷新最近 100 条任务，支持按状态、ID 或摘要搜索。令牌保存在页面内存中，刷新页面后需重新填写。
+3. 浏览器打开同一地址，输入 `build/demo/viewer.token` 中的只读令牌。网页每 3 秒刷新最近 100 个会话，支持按最新状态筛选和按标题、会话 ID 或最新任务 ID 搜索。令牌保存在页面内存中，刷新页面后需重新填写。
 4. 用 Ctrl+C 停止服务。需要换端口时运行 `AMI_PORT=9876 ./demo.sh`，连接时使用对应端口。
 
 ## 网页工作台
 
-网页沿用 Ariamist 的浅色、深色与跟随系统主题。左侧是最近任务，中央按消息展示原文和结果。点击标题栏的详情图标可以复制任务 ID。窄屏点击左上角的侧栏图标打开任务抽屉。
+网页沿用 Ariamist 的浅色、深色与跟随系统主题。左侧是最近会话，中央按顺序展示每轮原文和回复。点击标题栏的详情图标可以复制最新一轮的任务 ID。窄屏点击左上角的侧栏图标打开会话列表。
 
-- 用服务令牌登录时，可以在底部输入框委派任务。Enter 发送，Shift+Enter 换行。每次提交都是独立的 A2A 任务，之前的内容不会发送给模型。执行中可在回复下方点击「取消任务」。
+- 用服务令牌登录时，可以在底部输入框委派任务。Enter 发送，Shift+Enter 换行。同一会话可连续追问，等本轮完成或点「取消任务」后即可发送下一条消息。点击「新建会话」可独立开始新话题。
+- 升级前的每项任务都会保留为单独的会话，可点击后继续。每次追问会向当前模型发送本会话最近成功的最多 16 轮完整问答（合计最多 256 KiB），跳过失败和取消的轮次。切换供应商后继续会话也会把这些内容发给新供应商。长会话可点击「加载更早的消息」查看更早记录。
 - 用只读令牌登录时，只展示任务记录和结果。服务端也会拒绝该令牌的 RPC 请求。
 - Ctrl+K 搜索任务，Ctrl+B 开合侧栏，Esc 关闭弹层。macOS 使用 ⌘。外观偏好存储在本机，令牌不会写入浏览器存储。
 
@@ -99,8 +100,8 @@ sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env
 仅推送标签且全部测试通过后自动发布 GitHub Release，包含 `ami-linux-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在 Ubuntu、Fedora 和 Rocky Linux 的新环境中执行公开安装脚本，检查版本和初始配置。
 
 ```bash
-git tag -a v0.1.3 -m "Ami v0.1.3"
-git push origin v0.1.3
+git tag -a v0.1.4 -m "Ami v0.1.4"
+git push origin v0.1.4
 ```
 
 请使用 `vX.Y.Z` 格式。含连字符的标签（如 `v0.2.0-rc.1`）发布为预发布版，稳定版一键安装命令不会选中它。标签去掉开头的 v 后用作容器镜像和 Agent Card 版本。
@@ -127,9 +128,9 @@ sudo systemctl status ami
 ## 协议和数据边界
 
 - 对齐 [A2A 1.0](https://a2a-protocol.org/latest/specification/) 的文本任务子集。匿名 GET `/.well-known/agent-card.json`，Bearer 鉴权 POST `/rpc`，请求头包含 `A2A-Version: 1.0`、`Content-Type: application/json`。请求体最多 64 KiB，需提供 Content-Length。
-- `SendMessage` 返回 `result.task`。Ariamist 传 `configuration.returnImmediately=true` 后立即获得任务 ID，省略时等待终态。复用同一个 messageId 和相同文本可查询原任务，避免重复计费。独立任务请使用新 ID。`GetTask` 和 `CancelTask` 接收 `{"id":"…"}`，返回 `result` 中的任务。已完成文本在 `artifacts[].parts[].text`。取消由 AgentKit 确认，上游模型服务可能仍会计算或计费。
-- 网页通过 GET `/api/tasks` 和 `/api/tasks/{id}`。服务是单租户，持有任一令牌都能查看该实例的全部任务。需要用户隔离时分别运行实例、分开令牌与数据库。
-- 每项任务独立创建 AgentKit 会话，最多 4 项并发。纯文本单轮，回复上限 150 KiB。尚无文件传输、多轮上下文、推送、远程命令或文件读写权限。客户端只提交委派文本，模型凭据留在服务端。
+- `SendMessage` 返回 `result.task`。Ariamist 传 `configuration.returnImmediately=true` 后立即获得任务 ID，省略时等待终态。首次发送省略 `message.contextId`，后续每轮使用新的 `messageId` 并填入首次返回的 `task.contextId`。每轮有独立的任务 ID。同一会话和文本重试时复用原始请求中的 `messageId`，避免重复计费。`GetTask` 和 `CancelTask` 接收 `{"id":"…"}`，返回 `result` 中的任务。已完成文本在 `artifacts[].parts[].text`。取消由 AgentKit 确认，上游模型服务可能仍会计算或计费。
+- 网页通过 GET `/api/conversations` 和 `/api/conversations/{contextId}` 读取会话。可用 `?before={taskId}` 向前翻页。原有 `/api/tasks` 和 `/api/tasks/{id}` 保留逐任务查询。服务是单租户，持有任一令牌都能查看该实例的全部任务。需要用户隔离时分别运行实例、分开令牌与数据库。
+- 每轮使用独立 AgentKit 运行时，从 SQLite 恢复有序的用户和助手消息。不同会话最多 4 项并发，同一会话每次执行一轮。回复上限 150 KiB。尚无文件传输、推送、远程命令或文件读写权限。客户端只提交委派文本，模型凭据留在服务端。
 - SQLite 持久化原文、最终输出和状态，未加密且不会自动删除历史。限制数据目录访问并按需备份或清理。正常停机请求取消运行中任务，异常退出后下次启动将中断任务标为失败，不自动重放。
 
 ## 许可证

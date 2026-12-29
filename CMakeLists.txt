@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(Ami VERSION 0.1.2 LANGUAGES CXX)
+project(Ami VERSION 0.1.3 LANGUAGES CXX)
 
 find_package(HuxerUI CONFIG REQUIRED HINTS "$ENV{HUXERUI_HOME}")
 find_package(nlohmann_json 3.12 QUIET)

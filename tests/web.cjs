@@ -7,6 +7,10 @@ const net = require('node:net');
 const {chromium} = require('playwright');
 
 async function check(page, origin, client, viewer) {
+  const sent = [];
+  page.on('request', request => {
+    if (request.url().endsWith('/rpc')) sent.push(request.postDataJSON());
+  });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   page.setDefaultTimeout(10000);
@@ -25,12 +29,44 @@ async function check(page, origin, client, viewer) {
     await page.waitForSelector('#state.WORKING');
   };
   await submit('整理会议记录');
-  await page.click('#stop');
+  await page.click('.stop:visible');
   await page.waitForSelector('#state.CANCELED');
+  await page.click('#new');
   await submit('请检查这段内容。\n<img src=x onerror=alert(1)>');
   await page.waitForSelector('#state.COMPLETED');
-  assert.ok((await page.innerText('#output')).includes('<img'));
+  assert.ok((await page.innerText('.output')).includes('<img'));
   assert.equal(await page.locator('img').count(), 0);
+  const root = await page.innerText('#id');
+  await submit('再解释一下');
+  const follow = await page.innerText('#id');
+  assert.notEqual(root, follow);
+  assert.equal(sent.at(-1).params.message.contextId, root);
+  await page.fill('#draft', '等一下');
+  assert(await page.isDisabled('#send'));
+  await page.waitForSelector('#state.COMPLETED');
+  assert.equal(await page.locator('#list button').count(), 2);
+  assert.equal(await page.locator('.turn').count(), 2);
+  assert.equal(await page.locator('.output').last().innerText(), 'Echo: 再解释一下');
+  assert((await page.locator('.output').first().innerText()).includes('<img'));
+  await page.click('#new');
+  assert.equal(await page.inputValue('#draft'), '');
+  await submit('另一个话题');
+  assert(!sent.at(-1).params.message.contextId);
+  assert.equal(await page.locator('.turn').count(), 1);
+  await page.locator('#list button').nth(1).click();
+  await page.waitForSelector('.turn:nth-child(2)');
+  assert.equal(await page.inputValue('#draft'), '等一下');
+  await submit('取消本轮');
+  const cancelId = await page.innerText('#id');
+  assert.equal(sent.at(-1).params.message.contextId, root);
+  await page.click('.stop:visible');
+  await page.waitForSelector('#state.CANCELED');
+  assert.equal(sent.at(-1).params.id, cancelId);
+  await submit('取消后继续');
+  await page.waitForSelector('#state.COMPLETED');
+  assert.equal(await page.locator('.turn').count(), 4);
+  assert.equal(await page.locator('#list button').count(), 3);
+  assert.equal(sent.at(-1).params.message.contextId, root);
   await page.click('#more');
   await page.waitForSelector('#metadata');
   await page.keyboard.press('Escape');
@@ -48,10 +84,11 @@ async function check(page, origin, client, viewer) {
   await page.fill('#search', '不匹配');
   await page.waitForSelector('#list p');
   await page.click('#logout');
-  assert.equal(await page.innerText('#output'), '');
+  assert.equal(await page.locator('.turn').count(), 0);
   await login(viewer);
   await page.waitForSelector('#state.COMPLETED');
   assert(!await page.isVisible('#composer'));
+  assert.equal(await page.locator('.turn').count(), 4);
   assert.deepEqual(errors, []);
 }
 

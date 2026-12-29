@@ -42,7 +42,7 @@ Json card(const Config& cfg) {
       {"protocolVersion","1.0"}, {"url",cfg.origin + "/rpc"}}})},
     {"capabilities",Json::object()}, {"defaultInputModes",{"text/plain"}},
     {"defaultOutputModes",{"text/plain"}},
-    {"skills",Json::array({{{"id","text"}, {"name","Text"}, {"description","Process one text task"},
+    {"skills",Json::array({{{"id","text"}, {"name","Text"}, {"description","Process text tasks with optional conversation context"},
                            {"tags",{"text"}}}})}};
   doc["securitySchemes"]["bearer"]["httpAuthSecurityScheme"]["scheme"] = "Bearer";
   doc["securityRequirements"][0]["schemes"]["bearer"]["list"] = Json::array();
@@ -50,12 +50,12 @@ Json card(const Config& cfg) {
 }
 
 Json view(const Record& record) {
-  return {{"id",record.id}, {"prompt",record.prompt}, {"state",record.state},
+  return {{"id",record.id}, {"contextId",record.context}, {"prompt",record.prompt}, {"state",record.state},
           {"output",record.output}, {"created",record.created}, {"updated",record.updated}};
 }
 
 void reply(Message* msg, const Json& id, const Record& record, bool submitted) {
-  Json task{{"id",record.id}, {"contextId",record.id},
+  Json task{{"id",record.id}, {"contextId",record.context},
             {"status",{{"state","TASK_STATE_" + record.state}, {"timestamp",record.updated}}}};
   if (record.state == "COMPLETED") {
     task["artifacts"][0] = {{"artifactId",record.id}, {"parts",{{{"text",record.output}}}}};
@@ -138,8 +138,11 @@ struct Server {
     if (key.empty() || key.size() > 256 || field(message, "role") != "ROLE_USER" ||
         !message.contains("parts") || !message.at("parts").is_array())
       return error(msg, id, -32602, "Invalid user message");
-    if (message.contains("taskId") || message.contains("contextId"))
-      return error(msg, id, -32004, "Only independent tasks are supported");
+    if (message.contains("taskId"))
+      return error(msg, id, -32004, "Use contextId to start the next turn");
+    const auto context = field(message, "contextId");
+    if (message.contains("contextId") && (context.empty() || context.size() > 256 || context.contains('\0')))
+      return error(msg, id, -32602, "Invalid contextId");
     bool immediate = false;
     if (params.contains("configuration")) {
       auto& options = params.at("configuration");
@@ -171,14 +174,24 @@ struct Server {
       return error(msg, id, -32602, "Invalid text");
 
     auto existing = db.find(key, true);
-    if (existing && existing->prompt != prompt)
-      return error(msg, id, -32602, "messageId already used for other text");
+    if (existing && (existing->prompt != prompt ||
+        (context.empty() ? existing->context != existing->id : existing->context != context)))
+      return error(msg, id, -32602, "messageId already used for another request");
     if (!existing) {
       if (!cfg.demo && providers.current().id.empty())
         return error(msg, id, -32010, "请先登录 Ami 网页，在模型供应商中保存并启用模型。");
       if (jobs.size() >= 4) return error(msg, id, -32000, "Server busy");
       auto job = std::make_shared<Job>();
-      job->record = db.insert(key, prompt);
+      if (!context.empty()) {
+        const auto root = db.find(context);
+        if (!root || root->context != context)
+          return error(msg, id, -32001, "Conversation not found");
+        for (auto& [task_id, running] : jobs)
+          if (running->record.context == context)
+            return error(msg, id, -32011, "A turn is already running in this conversation");
+        job->history = db.history(context, {}, true).turns;
+      }
+      job->record = db.insert(key, prompt, context);
       existing = job->record;
       jobs.emplace(existing->id, job);
       huxerui::UseApplicationTaskScope().Launch(work(job, providers.current()));
@@ -269,7 +282,7 @@ struct Server {
     reply(msg, id, *record, false);
   }
 
-  void route(Message* msg, std::string_view path) {
+  void route(Message* msg, std::string_view path, GHashTable* query) {
     header(msg, "Cache-Control", "no-store");
     header(msg, "X-Content-Type-Options", "nosniff");
     header(msg, "Content-Security-Policy",
@@ -291,7 +304,10 @@ struct Server {
       if (path == "/app.js") return send(msg, 200, web::js, "text/javascript; charset=utf-8");
       if (path == "/app.css") return send(msg, 200, web::css, "text/css; charset=utf-8");
     }
-    const bool reading = method == "GET" && (path == "/api/tasks" || path.starts_with("/api/tasks/"));
+    constexpr std::string_view conversations = "/api/conversations/";
+    const bool grouped = path == "/api/conversations";
+    const bool reading = method == "GET" && (path == "/api/tasks" || path.starts_with("/api/tasks/") ||
+                                              grouped || path.starts_with(conversations));
     const bool settings = path == "/api/providers" && (method == "GET" || method == "POST");
     if (!reading && !settings && !(method == "POST" && path == "/rpc")) return send(msg, 404);
     auto auth = get(msg, "Authorization");
@@ -309,12 +325,20 @@ struct Server {
       if (settings) return configure(msg);
       return rpc(msg);
     }
-    if (path == "/api/tasks") {
+    if (path.starts_with(conversations)) {
+      const auto* before = query ? static_cast<const char*>(g_hash_table_lookup(query, "before")) : nullptr;
+      auto page = db.history(std::string(path.substr(conversations.size())), before ? before : "", false);
+      if (page.turns.empty()) return send(msg, 404);
+      Json turns = Json::array();
+      for (auto& turn : page.turns) turns.push_back(view(turn));
+      return send(msg, 200, Json{{"turns",std::move(turns)}, {"more",page.more}}.dump());
+    }
+    if (path == "/api/tasks" || grouped) {
       Json tasks = Json::array();
-      for (auto& record : db.recent()) tasks.push_back(view(record));
+      for (auto& record : db.recent(grouped)) tasks.push_back(view(record));
       return send(msg, 200, Json{{"demo", cfg.demo}, {"canSubmit",can_submit},
         {"canConfigure", admin && !cfg.demo}, {"configured", cfg.demo || !providers.current().id.empty()},
-        {"model", can_submit ? providers.current().model : ""}, {"tasks",tasks}}.dump());
+        {"model", can_submit ? providers.current().model : ""}, {grouped ? "conversations" : "tasks",std::move(tasks)}}.dump());
     }
     auto record = db.find(std::string(path.substr(11)));
     if (!record) return send(msg, 404);
@@ -337,8 +361,8 @@ int serve(const Config& config) {
       send(msg, 413);
     }
   }, nullptr, nullptr);
-  soup_server_add_handler(http.get(), nullptr, [](SoupServer*, Message* msg, const char* path, GHashTable*, void* data) {
-    try { static_cast<Server*>(data)->route(msg, path); }
+  soup_server_add_handler(http.get(), nullptr, [](SoupServer*, Message* msg, const char* path, GHashTable* query, void* data) {
+    try { static_cast<Server*>(data)->route(msg, path, query); }
     catch (...) { send(msg, 500); }
   }, &server, nullptr);
   if (!soup_server_listen_local(http.get(), config.port, SOUP_SERVER_LISTEN_IPV4_ONLY, nullptr))

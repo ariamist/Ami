@@ -30,9 +30,10 @@ $('expand').onclick = () => sidebar(true);
 $('collapse').onclick = $('shade').onclick = () => sidebar(false);
 mobile.onchange = () => sidebar(!mobile.matches);
 
-let token = '', rows = [], selected = '', current, generation = 0, detailVersion = 0;
-let configured = false, writable = false, sending = false, composing = false, connected = false;
+let token = '', rows = [], selected = '', turns = [], selectionVersion = 0, generation = 0, detailVersion = 0;
+let configured = false, writable = false, sending = false, connected = false;
 let refreshing, retry;
+const drafts = new Map();
 const make = (tag, text, style) => {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -79,12 +80,15 @@ function disconnect(message = '') {
   ++detailVersion;
   token = selected = '';
   rows = [];
-  refreshing = retry = current = undefined;
-  sending = composing = writable = connected = false;
+  refreshing = retry = undefined;
+  drafts.clear();
+  turns = [];
+  $('turns').replaceChildren();
+  sending = writable = connected = false;
   for (const id of ['dashboard','controls','history','logout','detail','state','more']) $(id).hidden = true;
   $('guest').hidden = $('login').hidden = false;
   $('list').replaceChildren();
-  for (const id of ['prompt','id','time','state','output','notice','duration','mode']) $(id).textContent = '';
+  for (const id of ['id','time','state','notice','mode']) $(id).textContent = '';
   $('filter').value = $('search').value = $('token').value = $('draft').value = '';
   $('sync').className = '';
   $('sync').textContent = '未连接';
@@ -106,13 +110,13 @@ function offline(error) {
 function renderList() {
   const needle = $('search').value.trim().toLowerCase();
   const filter = $('filter').value;
-  $('filterName').textContent = states[filter] || '最近任务';
+  $('filterName').textContent = states[filter] || '最近会话';
   $('filter').parentElement.classList.toggle('active', !!filter);
   const filtered = rows.filter(t => (!filter || t.state === filter)
-    && (t.prompt.toLowerCase().includes(needle) || t.id.includes(needle)));
+    && (t.prompt.toLowerCase().includes(needle) || t.contextId.includes(needle) || t.id.includes(needle)));
   const buttons = filtered.map(t => {
     const btn = document.createElement('button');
-    btn.setAttribute('aria-pressed', selected === t.id);
+    btn.setAttribute('aria-pressed', selected === t.contextId);
     const time = new Date(t.created);
     const stamp = time.toDateString() === new Date().toDateString()
       ? time.toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',hour12:false})
@@ -120,16 +124,26 @@ function renderList() {
     btn.title = states[t.state] + ' · ' + t.prompt;
     btn.append(make('span', t.prompt, 'summary'),
       make('span', t.state === 'COMPLETED' ? stamp : states[t.state], 'stamp ' + t.state));
-    btn.onclick = () => choose(t.id);
+    btn.onclick = () => choose(t.contextId);
     return btn;
   });
   $('list').replaceChildren(...buttons);
-  if (!buttons.length) $('list').append(make('p', rows.length ? '没有匹配的任务' : '暂无任务'));
+  if (!buttons.length) $('list').append(make('p', rows.length ? '没有匹配的会话' : '暂无会话'));
 }
 
 function choose(id) {
-  selected = id;
-  composing = !id;
+  if (id !== selected || !id) {
+    ++selectionVersion;
+    if (selected !== id) {
+      if ($('draft').value) drafts.set(selected, $('draft').value);
+      else drafts.delete(selected);
+    }
+    $('draft').value = id === selected ? '' : drafts.get(id) || '';
+    $('notice').textContent = '';
+    selected = id;
+    retry = undefined;
+    adjust();
+  }
   popup();
   if (mobile.matches) sidebar(false);
   renderList();
@@ -142,43 +156,87 @@ function placeholder(title, info) {
   $('empty').hidden = false;
   $('welcome').textContent = title;
   $('guidance').textContent = info;
-  $('title').textContent = writable ? '新建任务' : '任务记录';
+  $('title').textContent = writable ? '新建会话' : '会话记录';
 }
+
+function turnView(t) {
+  const el = $('turnTemplate').content.firstElementChild.cloneNode(true);
+  el.querySelector('.prompt').textContent = t.prompt;
+  const output = el.querySelector('.output');
+  output.textContent = t.output || (t.state === 'WORKING' ? '正在回复…' : '本轮已取消。');
+  output.classList.add(t.state);
+  el.querySelector('.duration').textContent = t.state === 'WORKING' ? '' :
+    states[t.state] + ' · ' + ((Date.parse(t.updated)-Date.parse(t.created))/1000).toFixed(1) + ' 秒';
+  const stop = el.querySelector('.stop');
+  stop.hidden = !writable || t.state !== 'WORKING';
+  stop.onclick = () => cancelTurn(t.id, stop);
+  const copy = el.querySelector('.copyResult');
+  copy.hidden = !t.output;
+  copy.onclick = () => copyText(copy, t.output);
+  return el;
+}
+
+const conversationUrl = context => '/api/conversations/' + encodeURIComponent(context);
+$('older').onclick = async () => {
+  const version = detailVersion;
+  const button = $('older');
+  button.disabled = true;
+  try {
+    const data = await request(conversationUrl(selected) + '?before=' + encodeURIComponent(turns[0].id));
+    if (version !== detailVersion) return;
+    const stream = $('stream'), height = stream.scrollHeight;
+    turns.unshift(...data.turns);
+    $('turns').prepend(...data.turns.map(turnView));
+    button.hidden = !data.more;
+    stream.scrollTop += stream.scrollHeight - height;
+  } catch (error) {
+    if (version === detailVersion) offline(error);
+  } finally {
+    button.disabled = false;
+  }
+};
 
 async function details() {
   const id = selected;
-  const row = rows.find(t => t.id === id);
-  if (row && current?.id === id && current.state === row.state) return;
+  const row = rows.find(t => t.contextId === id);
+  const current = turns.at(-1);
+  if (row && current?.id === row.id && current.state === row.state) return;
   const version = ++detailVersion;
-  if (current?.id !== id) {
-    current = undefined;
-    $('stream').scrollTop = 0;
-    if (id) placeholder('正在读取任务…','');
+  const opening = current?.contextId !== id;
+  if (opening) {
+    turns = [];
+    $('turns').replaceChildren();
+    if (id) placeholder('正在读取会话…','');
   }
   if (!id) {
     if (writable && !configured) placeholder('为 Ami 选择模型','配置完成后，即可从网页或 Ariamist 委派任务。');
-    else if (writable) placeholder('今天想做些什么？','每个任务独立执行，不会携带之前的对话。');
+    else if (writable) placeholder('今天想做些什么？','可在同一会话中连续追问。换个话题时，点击「新建会话」。');
     else placeholder('等待任务','在 Ariamist 中委派任务后，进度和结果会显示在这里。');
     return;
   }
   try {
-    const t = await request('/api/tasks/' + encodeURIComponent(id));
+    const data = await request(conversationUrl(id));
     if (version !== detailVersion) return;
-    current = t;
-    $('title').textContent = t.prompt.trim().split('\n')[0];
+    const stream = $('stream');
+    const nearBottom = stream.scrollHeight - stream.clientHeight - stream.scrollTop < 100;
+    // Keep already loaded older pages if the last page overlaps them.
+    const overlap = turns.findIndex(t => t.id === data.turns[0].id);
+    if (overlap > 0) turns = turns.slice(0, overlap).concat(data.turns);
+    else {
+      turns = data.turns;
+      $('older').hidden = !data.more;
+    }
+    const t = turns.at(-1);
+    $('turns').replaceChildren(...turns.map(turnView));
+    $('title').textContent = (row?.prompt || turns[0].prompt).trim().split('\n')[0];
     $('state').textContent = states[t.state];
     $('state').className = t.state;
     $('id').textContent = t.id;
     $('time').textContent = new Date(t.created).toLocaleString('zh-CN',{hour12:false});
-    $('prompt').textContent = t.prompt;
-    $('output').textContent = t.output || (t.state === 'WORKING' ? '正在执行任务…' : '任务已取消。');
-    $('output').className = ['FAILED','WORKING'].includes(t.state) ? t.state : '';
-    $('duration').textContent = t.state === 'WORKING' ? '' :
-      states[t.state] + ' · ' + ((Date.parse(t.updated)-Date.parse(t.created))/1000).toFixed(1) + ' 秒';
-    $('stop').hidden = !writable || t.state !== 'WORKING';
-    $('copyResult').hidden = !t.output;
     $('empty').hidden = true;
     $('detail').hidden = $('state').hidden = $('more').hidden = false;
+    adjust();
+    if (opening || nearBottom || current?.id !== t.id) stream.scrollTop = stream.scrollHeight;
   } catch (error) {
     if (version === detailVersion) offline(error);
   }
@@ -188,7 +246,7 @@ async function refresh(force = false) {
   if (!token || (refreshing && !force)) return;
   const round = refreshing = {};
   try {
-    const data = await request('/api/tasks');
+    const data = await request('/api/conversations');
     if (refreshing !== round) return;
     const first = !connected;
     const ready = configured;
@@ -214,9 +272,10 @@ async function refresh(force = false) {
     if ($('sync').className === 'off') $('notice').textContent = '';
     $('sync').textContent = writable ? '已连接' : '已连接 · 只读';
     $('sync').className = 'connected';
-    if (!rows.length || JSON.stringify(rows) !== JSON.stringify(data.tasks)) {
-      rows = data.tasks;
-      if (!selected && !composing) selected = rows[0]?.id || '';
+    if (!rows.length || JSON.stringify(rows) !== JSON.stringify(data.conversations)) {
+      rows = data.conversations;
+      if (first && !selected) selected = rows[0]?.contextId || '';
+      adjust();
       renderList();
     }
     await details();
@@ -227,11 +286,20 @@ async function refresh(force = false) {
   }
 }
 
+function busy() {
+  if (!selected) return false;
+  const latest = turns.at(-1);
+  const row = rows.find(t => t.contextId === selected);
+  return latest?.contextId !== selected || latest.state === 'WORKING' || row?.state === 'WORKING';
+}
+
 function adjust() {
   const draft = $('draft');
   draft.style.height = 'auto';
   draft.style.height = Math.max(40, Math.min(110,draft.scrollHeight)) + 'px';
-  $('send').disabled = sending || !draft.value.trim();
+  const waiting = busy();
+  draft.placeholder = waiting ? '等待本轮结束后发送…' : selected ? '继续当前会话…' : '给 Ami 发送消息';
+  $('send').disabled = sending || waiting || !draft.value.trim();
 }
 $('draft').oninput = adjust;
 $('draft').onkeydown = e => {
@@ -243,11 +311,13 @@ $('draft').onkeydown = e => {
 $('composer').onsubmit = async e => {
   e.preventDefault();
   const draft = $('draft'), text = draft.value.trim(), version = generation;
-  if (!writable || !configured || sending || !text) return;
+  if (!writable || !configured || sending || busy() || !text) return;
+  const context = selected, selection = selectionVersion;
   // Reuse the message ID when a submit may have succeeded before transport failure.
-  if (retry?.text !== text) retry = {text, id:uuid()};
+  if (retry?.text !== text || retry?.context !== context) retry = {text, context, id:uuid()};
   const params = {message:{messageId:retry.id,role:'ROLE_USER',parts:[{text}]},
                   configuration:{returnImmediately:true}};
+  if (context) params.message.contextId = context;
   if (new TextEncoder().encode(JSON.stringify(params)).length > 65300) {
     $('notice').textContent = '任务内容过长，请拆分后再试。';
     return;
@@ -258,36 +328,46 @@ $('composer').onsubmit = async e => {
   try {
     const {task} = await rpc('SendMessage', params);
     if (version !== generation) return;
+    if (selection !== selectionVersion) {
+      if (drafts.get(context)?.trim() === text) drafts.delete(context);
+      if (context && selected === context && draft.value.trim() === text) draft.value = '';
+      return refresh(true);
+    }
     if (draft.value.trim() === text) draft.value = '';
+    drafts.delete(context);
     retry = undefined;
     $('search').value = $('filter').value = '';
-    selected = task.id;
-    composing = false;
+    selected = task.contextId;
     popup();
     await refresh(true);
     $('list').scrollTop = 0;
   } catch (error) {
     if (version !== generation) return;
     if (error === unauthorized) return disconnect(error.message);
+    if (selection !== selectionVersion) return;
+    if (error.code === -32011) {
+      $('notice').textContent = '本轮还在执行，结束后可继续发送。';
+      return refresh(true);
+    }
     $('notice').textContent = error.code === -32010 ? '请先配置模型供应商。' : error.code === -32000 ? '并发任务已满，请稍后重试。' :
       '提交未确认，请先核对任务列表。重发相同内容会沿用原请求编号。';
   } finally {
     if (version === generation) { sending = false; adjust(); }
   }
 };
-$('stop').onclick = async () => {
+async function cancelTurn(id, button) {
   const version = generation;
-  $('stop').disabled = true;
-  try { await rpc('CancelTask', {id:selected}); }
+  button.disabled = true;
+  try { await rpc('CancelTask', {id}); }
   catch (error) {
     if (version !== generation) return;
     if (error === unauthorized) return disconnect(error.message);
     if (error.code !== -32002) $('notice').textContent = '取消未确认，请刷新任务状态。';
   } finally {
-    $('stop').disabled = false;
+    button.disabled = false;
     if (version === generation) refresh(true);
   }
-};
+}
 $('connect').onsubmit = e => {
   e.preventDefault();
   if (refreshing) return;
@@ -300,16 +380,15 @@ $('logout').onclick = () => disconnect();
 $('refresh').onclick = () => refresh(true);
 $('filter').onchange = $('search').oninput = renderList;
 $('new').onclick = () => choose('');
-for (const [button, source] of [['copy','id'],['copyResult','output']]) {
-  $(button).onclick = async () => {
-    const use = $(button).querySelector('use');
-    try {
-      await navigator.clipboard.writeText($(source).textContent);
-      use.setAttribute('href','#tick');
-      setTimeout(() => use.setAttribute('href','#duplicate'),1200);
-    } catch { $('notice').textContent = '无法访问剪贴板，请手动复制。'; }
-  };
+async function copyText(button, text) {
+  const use = button.querySelector('use');
+  try {
+    await navigator.clipboard.writeText(text);
+    use.setAttribute('href','#tick');
+    setTimeout(() => use.setAttribute('href','#duplicate'),1200);
+  } catch { $('notice').textContent = '无法访问剪贴板，请手动复制。'; }
 }
+$('copy').onclick = () => copyText($('copy'), $('id').textContent);
 document.addEventListener('keydown', e => {
   if ($('providers').open) return;
   if (e.key === 'Escape') {

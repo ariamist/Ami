@@ -37,12 +37,12 @@
       <button id="collapse" type="button" title="收起侧栏" aria-label="收起侧栏"><svg><use href="#panel"/></svg></button>
     </div>
     <nav id="history" hidden>
-      <button id="new" class="nav"><svg><use href="#compose"/></svg>新建任务</button>
-      <label class="nav search"><svg><use href="#magnify"/></svg><input id="search" type="search" placeholder="搜索任务" aria-label="搜索任务"><kbd>⌘ K</kbd></label>
+      <button id="new" class="nav"><svg><use href="#compose"/></svg>新建会话</button>
+      <label class="nav search"><svg><use href="#magnify"/></svg><input id="search" type="search" placeholder="搜索会话" aria-label="搜索会话"><kbd>⌘ K</kbd></label>
       <div class="row label">
-        <span id="filterName">最近任务</span>
+        <span id="filterName">最近会话</span>
         <label class="filter"><svg><use href="#filterIcon"/></svg>
-          <select id="filter" aria-label="筛选任务状态" title="筛选任务状态">
+          <select id="filter" aria-label="筛选会话最新状态" title="筛选会话最新状态">
             <option value="">全部状态</option><option value="WORKING">进行中</option>
             <option value="COMPLETED">已完成</option><option value="FAILED">失败</option>
             <option value="CANCELED">已取消</option>
@@ -71,11 +71,11 @@
       <div id="controls" class="row" hidden>
         <span id="state" hidden></span>
         <button id="refresh" title="刷新" aria-label="刷新"><svg><use href="#reload"/></svg></button>
-        <button id="more" title="任务详情" aria-label="任务详情" aria-expanded="false" hidden><svg><use href="#info"/></svg></button>
+        <button id="more" title="本轮任务详情" aria-label="本轮任务详情" aria-expanded="false" hidden><svg><use href="#info"/></svg></button>
       </div>
     </header>
     <div id="metadata" hidden>
-      <h2>任务详情</h2>
+      <h2>本轮任务详情</h2>
       <p>任务 ID</p>
       <div class="row"><code id="id"></code><button id="copy" title="复制 ID" aria-label="复制 ID"><svg><use href="#duplicate"/></svg></button></div>
       <p>提交时间</p><div id="time"></div>
@@ -102,19 +102,25 @@
           <p id="guidance"></p>
         </div>
         <article id="detail" hidden>
-          <div class="question"><pre id="prompt"></pre></div>
-          <div class="reply">
-            <div class="avatar"><svg><use href="#spark"/></svg></div>
-            <div>
-              <h2>Ami</h2>
-              <pre id="output"></pre>
-              <div class="row actions">
-                <button id="copyResult" title="复制回复" aria-label="复制回复"><svg><use href="#duplicate"/></svg></button>
-                <span id="duration"></span>
-                <button id="stop" hidden>取消任务</button>
+          <button id="older" hidden>加载更早的消息</button>
+          <div id="turns"></div>
+          <template id="turnTemplate">
+            <section class="turn">
+              <div class="question"><pre class="prompt"></pre></div>
+              <div class="reply">
+                <div class="avatar"><svg><use href="#spark"/></svg></div>
+                <div>
+                  <h2>Ami</h2>
+                  <pre class="output"></pre>
+                  <div class="row actions">
+                    <button class="copyResult" title="复制回复" aria-label="复制回复"><svg><use href="#duplicate"/></svg></button>
+                    <span class="duration"></span>
+                    <button class="stop" hidden>取消任务</button>
+                  </div>
+                </div>
               </div>
-            </div>
-          </div>
+            </section>
+          </template>
         </article>
       </div>
       <footer>
@@ -124,10 +130,10 @@
           <span id="awaitAdmin">请联系管理员配置模型供应商</span>
         </div>
         <form id="composer" hidden>
-          <textarea id="draft" rows="1" placeholder="向 Ami 委派一个独立任务" aria-label="任务内容"></textarea>
+          <textarea id="draft" rows="1" placeholder="给 Ami 发送消息" aria-label="消息内容"></textarea>
           <div class="row toolbar">
             <svg><use href="#server"/></svg><button id="mode" type="button"></button>
-            <button id="send" class="circle" type="submit" title="发送任务" aria-label="发送任务" disabled><svg><use href="#arrow"/></svg></button>
+            <button id="send" class="circle" type="submit" title="发送消息" aria-label="发送消息" disabled><svg><use href="#arrow"/></svg></button>
           </div>
         </form>
         <div class="row readonly" id="readonly" hidden><svg><use href="#lock"/></svg>只读模式 · 在 Ariamist 中委派任务</div>

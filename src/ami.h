@@ -20,23 +20,30 @@ struct Provider {
 };
 
 struct Record {
-  std::string id, prompt, state, output, created, updated;
+  std::string id, prompt, state, output, created, updated, context;
   bool active() const { return state == "WORKING"; }
+};
+
+struct History {
+  std::vector<Record> turns;
+  bool more = false;
 };
 
 class Store {
 public:
   explicit Store(const std::string& path);
-  Record insert(const std::string& message, const std::string& prompt);
+  Record insert(const std::string& message, const std::string& prompt, const std::string& context);
   void finish(const Record& record);
   std::optional<Record> find(const std::string& key, bool by_message = false);
-  std::vector<Record> recent();
+  std::vector<Record> recent(bool grouped);
+  History history(const std::string& context, const std::string& before, bool for_model);
 private:
   std::shared_ptr<sqlite3> db_;
 };
 
 struct Job {
   Record record;
+  std::vector<Record> history;
   bool cancel = false;
   std::vector<std::function<void(const Record&)>> waiting;
 };

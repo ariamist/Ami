@@ -57,6 +57,29 @@ public:
   }
 };
 
+// Rebuild conversation context from persisted, completed turns. AgentKit still
+// owns the current run, including streaming, cancellation and error handling.
+class WithHistory final : public kit::ModelProvider {
+public:
+  WithHistory(std::shared_ptr<kit::ModelProvider> inner, std::vector<Record> history)
+      : inner_(std::move(inner)) {
+    using Content = kit::ModelContent;
+    for (auto& turn : history) {
+      prefix_.emplace_back(Content{Content::Role::User, std::move(turn.prompt)});
+      prefix_.emplace_back(Content{Content::Role::Assistant, std::move(turn.output)});
+    }
+  }
+
+  kit::ModelCapabilities Capabilities() const override { return inner_->Capabilities(); }
+  kit::Async<std::unique_ptr<kit::ModelTurnStream>> StartTurnAsync(kit::ModelTurnRequest turn) override {
+    turn.items.insert(turn.items.begin(), prefix_.begin(), prefix_.end());
+    return inner_->StartTurnAsync(std::move(turn));
+  }
+private:
+  std::shared_ptr<kit::ModelProvider> inner_;
+  std::vector<kit::ModelItem> prefix_;
+};
+
 kit::ModelRegistration model(const Provider& provider, bool demo, bool testing) {
   kit::ModelProviderRef ref{{"ami.model"}, 1};
   if (demo)
@@ -164,7 +187,10 @@ huxerui::Task<void> run(const Config& config, const Provider& provider, Job& job
     .tasks = huxerui::UseApplicationTaskScope(),
     .principal = [] { return kit::AgentResult<kit::PrincipalId>::Success({"ami"}); },
     .access = policy}));
-  take(runtime->RegisterModel(model(provider, config.demo, testing)));
+  auto registration = model(provider, config.demo, testing);
+  if (!job.history.empty())
+    registration.provider = std::make_shared<WithHistory>(registration.provider, std::move(job.history));
+  take(runtime->RegisterModel(std::move(registration)));
   take(runtime->RegisterAgent({.definition = {.ref = {{"ami"}, 1}, .display_name = "Ami",
        .instructions = testing ? "Reply with OK." : config.instructions, .model = {"ami.model"}}}));
   take(co_await runtime->StartAsync());

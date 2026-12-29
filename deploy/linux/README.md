@@ -17,7 +17,7 @@ sudo systemctl status ami-podman --no-pager
 sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/podman.env
 ```
 
-升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌。旧版已有的 `/etc/ami/rocky.env` 保留在原处，安装器会创建指向该文件的 `/etc/ami/podman.env` 符号链接。重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.2` 等具体标签路径。
+升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌。旧版已有的 `/etc/ami/rocky.env` 保留在原处，安装器会创建指向该文件的 `/etc/ami/podman.env` 符号链接。重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.3` 等具体标签路径。
 
 ## 离线安装
 
@@ -77,7 +77,7 @@ sudo systemctl disable --now ami-podman
 在干净的 Ubuntu 24.04 x86_64 环境中安装[构建依赖](../../README.md#构建和验证)、Podman、binutils、glib-networking、ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，请设置 AGENTKIT_SRC、JSON_SRC 指向对应源码目录。
 
 ```bash
-tag=v0.1.2
+tag=v0.1.3
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMI_VERSION="${tag#v}"
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure

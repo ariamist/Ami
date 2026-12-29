@@ -6,6 +6,7 @@ import os
 import pathlib
 import secrets
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -83,9 +84,11 @@ def rpc(method, params, code=None, **options):
         return doc["result"]
 
 
-def submit(text, key=None, wait=False, code=None):
+def submit(text, key=None, wait=False, code=None, context=None):
     params = {"message": {"messageId": key or str(uuid.uuid4()), "role": "ROLE_USER",
                           "parts": [{"text": text}]}}
+    if context is not None:
+        params["message"]["contextId"] = context
     if not wait:
         params["configuration"] = {"returnImmediately": True}
     result = rpc("SendMessage", params, code)
@@ -99,6 +102,7 @@ def state(task, expected):
 
 class Model(http.server.BaseHTTPRequestHandler):
     calls = []
+    histories = []
     started = threading.Event()
     release = threading.Event()
 
@@ -125,6 +129,8 @@ class Model(http.server.BaseHTTPRequestHandler):
         assert not body.get("tools")
         prompt = body["messages"][-1]["content"]
         self.calls.append(prompt)
+        self.histories.append([(item["role"], item["content"]) for item in body["messages"]
+                               if item["role"] in ("assistant", "user")])
         if prompt == "slow":
             self.started.set()
             self.release.wait(timeout=6)
@@ -199,6 +205,7 @@ with tempfile.TemporaryDirectory() as folder:
         with server(db, model):
             slow = submit("slow")
             assert Model.started.wait(3)
+            submit("concurrent", context=slow["contextId"], code=-32011)
             state(rpc("GetTask", {"id": slow["id"]}), "WORKING")
             state(rpc("CancelTask", {"id": slow["id"]}), "CANCELED")
             Model.release.set()
@@ -211,6 +218,53 @@ with tempfile.TemporaryDirectory() as folder:
             assert Model.calls == ["slow", "模型测试", "fail"], Model.calls
             assert json.loads(exchange("/api/providers")[0])["active"] == "legacy"
             assert not pathlib.Path(str(db) + ".providers.json").exists()
+            context = response["contextId"]
+            assert context == response["id"]
+            submit("bad", context="", code=-32602)
+            submit("bad", context="unknown", code=-32001)
+            follow = submit("继续", "same-turn", True, context=context)
+            assert follow["contextId"] == context and follow["id"] != context
+            state(follow, "COMPLETED")
+            assert Model.histories[-1] == [("user","模型测试"), ("assistant","模型回答"), ("user","继续")], Model.histories[-1]
+            assert submit("继续", "same-turn", True, context=context) == follow
+            submit("继续", "same-turn", context=slow["contextId"], code=-32602)
+            submit("继续", "same-turn", code=-32602)
+            assert Model.calls.count("继续") == 1
+            assert rpc("GetTask", {"id": follow["id"]})["contextId"] == context
+            state(submit("fail", wait=True, context=context), "FAILED")
+            state(submit("新会话", wait=True), "COMPLETED")
+            assert Model.histories[-1] == [("user","新会话")]
+            state(submit("取消后", wait=True, context=slow["contextId"]), "COMPLETED")
+            assert Model.histories[-1] == [("user","取消后")]
+        with server(db, model):
+            last = submit("重启继续", wait=True, context=context)
+            state(last, "COMPLETED")
+            assert Model.histories[-1] == [("user","模型测试"), ("assistant","模型回答"),
+                                           ("user","继续"), ("assistant","模型回答"), ("user","重启继续")]
+            exchange("/api/conversations", auth=None, status=401)
+            rows = json.loads(exchange("/api/conversations", auth=viewer)[0])["conversations"]
+            assert rows[0]["prompt"] == "模型测试" and rows[0]["id"] == last["id"]
+            assert sum(r["contextId"] == context for r in rows) == 1
+            path = "/api/conversations/" + context
+            turns = json.loads(exchange(path, auth=viewer)[0])["turns"]
+            assert [t["prompt"] for t in turns] == ["模型测试","继续","fail","重启继续"]
+            assert json.loads(exchange(path + "?before=" + follow["id"])[0])["turns"] == turns[:1]
+        old_db = pathlib.Path(folder) / "legacy.sqlite"
+        with sqlite3.connect(old_db) as old:
+            old.execute("CREATE TABLE tasks(id TEXT UNIQUE, message TEXT UNIQUE, prompt TEXT, "
+                        "state TEXT DEFAULT 'WORKING', output TEXT DEFAULT '', created TEXT DEFAULT '', updated TEXT DEFAULT '')")
+            old.execute("INSERT INTO tasks VALUES('first','msg','旧记录','COMPLETED','旧回答','','')")
+        with server(old_db, model):
+            state(submit("旧会话追问", wait=True, context="first"), "COMPLETED")
+            assert Model.histories[-1] == [("user","旧记录"), ("assistant","旧回答"), ("user","旧会话追问")]
+        with sqlite3.connect(old_db) as old:
+            old.executemany("INSERT INTO tasks(id,message,prompt,state,output,context) VALUES(?,?,?,'COMPLETED','answer','first')",
+                            [(str(i), str(i), str(i)) for i in range(35)])
+        with server(old_db, model):
+            page = json.loads(exchange("/api/conversations/first")[0])
+            assert page["more"] and len(page["turns"]) == 30 and page["turns"][0]["id"] == "5"
+            state(submit("长会话", wait=True, context="first"), "COMPLETED")
+            assert len(Model.histories[-1]) == 33 and Model.histories[-1][0] == ("user", "19")
         with server(pathlib.Path(folder) / "upgrade.sqlite", model, managed=True):
             legacy = json.loads(exchange("/api/providers", auth=admin)[0])
             old = legacy["providers"][0]
