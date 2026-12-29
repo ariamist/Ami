@@ -1,0 +1,6 @@
+FROM scratch
+COPY root/ /
+ENV AMI_DB=/data/tasks.sqlite HOME=/tmp LANG=C.UTF-8 GIO_USE_PROXY_RESOLVER=dummy
+USER 65532:65532
+WORKDIR /data
+ENTRYPOINT ["/usr/bin/ami"]

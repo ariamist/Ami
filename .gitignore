@@ -1,0 +1,12 @@
+/build*/
+/dist/
+/.huxerui/
+*.sqlite*
+.env
+.env.*
+*.env
+*.token
+*.pem
+*.key
+__pycache__/
+node_modules/

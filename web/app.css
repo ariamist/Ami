@@ -1,0 +1,133 @@
+/* Workspace colors match AriamistTheme's light and dark surfaces. */
+:root {
+  --main:#fff; --sidebar:#f6f6f7; --raised:#fafafb; --selected:#e1e2e5; --pressed:#d8dade;
+  --ink:#191a1d; --muted:#5b5e66; --line:rgb(25 26 29 / 11%); --hover:rgb(25 26 29 / 5%);
+  --blue:#1463ed; --tint:#e6efff; --danger:#b43538; --good:#19996a;
+  font:14px/1.5 system-ui,sans-serif; color-scheme:light;
+}
+:root.dark {
+  --main:#151617; --sidebar:#1f2022; --raised:#26272a; --selected:#35373b; --pressed:#3f4146;
+  --ink:#ecedef; --muted:#adafb5; --line:rgb(236 237 239 / 13%); --hover:rgb(236 237 239 / 7%);
+  --blue:#91baff; --tint:#1b3152; --danger:#ff979a; --good:#51cf99; color-scheme:dark;
+}
+* {box-sizing:border-box; scrollbar-width:thin; scrollbar-color:var(--pressed) transparent}
+[hidden],.icons,#shade,#expand {display:none!important}
+body,h1,h2,p,pre {margin:0}
+body {background:var(--sidebar); color:var(--ink); display:flex; height:100dvh; overflow:hidden}
+svg {width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+button,input,textarea,select {background:none; color:inherit; border:none; font:inherit; min-width:0; padding:0}
+button,.filter {display:inline-flex; align-items:center; justify-content:center; cursor:pointer; border-radius:7px; min-width:30px; height:30px; flex:none}
+button:hover,.filter:hover {background:var(--hover)}
+button:active {background:var(--pressed)}
+button:focus-visible,.filter:focus-within {outline:2px solid var(--blue)}
+input,textarea {outline:none; width:100%}
+input::placeholder,textarea::placeholder {color:var(--muted); opacity:.85}
+.row {display:flex; align-items:center; gap:8px}
+#sidebar {width:248px; flex:none; padding:0 10px 10px; display:flex; flex-direction:column; font-size:13px}
+.brand {height:60px; padding:0 5px 0 9px; font-size:18px; font-weight:650; letter-spacing:-.5px}
+.brand>svg {width:25px; height:25px}
+#collapse,#logout,#themeName,kbd,#controls,.circle {margin-left:auto}
+#history {display:flex; flex-direction:column; min-height:0; flex:1}
+.nav,#list button {height:36px; padding:0 10px; width:100%; display:flex; align-items:center; gap:10px; justify-content:start; border-radius:8px}
+#new {font-weight:500}
+#guest .nav,#list button[aria-pressed=true] {background:var(--selected)}
+#list button[aria-pressed=true]:hover {background:var(--pressed)}
+.search {cursor:text}
+.search:hover {background:var(--hover)}
+.search:focus-within {background:var(--main); box-shadow:inset 0 0 0 1px var(--line)}
+.search input::placeholder {opacity:1; color:var(--ink)}
+.search:focus-within kbd,.search:has(input:not(:placeholder-shown)) kbd {display:none}
+kbd,#themeName {color:var(--muted); white-space:nowrap; font:12px system-ui}
+.label {color:var(--muted); font-size:12px; margin:18px 2px 4px 10px; justify-content:space-between}
+.filter {position:relative}
+.filter select {position:absolute; inset:0; width:100%; opacity:0; cursor:pointer}
+.filter.active {background:var(--selected); color:var(--ink)}
+#list {min-height:0; overflow-y:auto; padding-bottom:14px}
+#list button {height:34px; margin-bottom:2px; text-align:left}
+#list p {color:var(--muted); padding:8px 10px}
+.summary,.host,h1 {overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.summary {flex:1}
+.stamp {font-size:11px; color:var(--muted)}
+.WORKING {color:var(--blue)}
+.FAILED,#notice,#error {color:var(--danger)}
+.bottom {margin-top:auto; padding-top:10px}
+.account {padding:10px 5px 4px; gap:10px}
+.server,.avatar {width:30px; height:30px; flex:none; border-radius:9px; display:grid; place-items:center}
+.server {background:var(--selected)}
+.account div {min-width:0}
+.account .host {font-weight:500}
+#sync,.actions,#state {font-size:12px; color:var(--muted)}
+#sync::before,#state::before {content:""; display:inline-block; height:6px; width:6px; margin:0 6px 2px 0; border-radius:50%; background:var(--muted)}
+#sync.connected::before,#state.COMPLETED::before {background:var(--good)}
+#sync.off::before,#state.FAILED::before {background:var(--danger)}
+#state.WORKING::before {background:var(--blue)}
+main {background:var(--main); margin:8px 8px 8px 0; border-radius:14px; border:1px solid var(--line); display:flex; position:relative; flex:1; flex-direction:column; min-width:0; overflow:hidden}
+header {height:44px; flex:none; padding:0 12px 0 18px; border-bottom:1px solid var(--line)}
+h1 {font-size:14px; font-weight:600}
+#controls {flex:none; gap:3px; color:var(--muted)}
+#state {margin-right:9px}
+#more[aria-expanded=true] {background:var(--selected)}
+#metadata {position:absolute; z-index:2; top:48px; right:12px; width:min(320px,95%); padding:16px; border:1px solid var(--line); background:var(--raised); border-radius:12px; box-shadow:0 6px 30px #0001; font-size:13px}
+#metadata h2 {font-size:14px}
+#metadata p {color:var(--muted); font-size:12px; margin-top:12px}
+#metadata code {font-size:11px; overflow-wrap:anywhere}
+.center {display:flex; align-items:center; justify-content:center; flex-direction:column; text-align:center; padding:20px}
+#login {flex:1; overflow:auto; justify-content:safe center}
+#connect {width:min(100%,430px); margin-bottom:6vh}
+.hero {width:47px; height:47px; margin-bottom:12px}
+.center h2 {font-size:26px; line-height:1.4; letter-spacing:-.6px; font-weight:600}
+.center p {color:var(--muted); font-size:13px; margin-top:9px}
+.field,#composer {border-radius:18px; border:1px solid var(--line); background:var(--raised); box-shadow:0 2px 5px #00000006}
+.field {margin:26px auto 0; padding:11px 12px 11px 16px; gap:12px; color:var(--muted)}
+.field input {color:var(--ink)}
+.field:focus-within,#composer:focus-within {border-color:color-mix(in srgb,var(--ink) 25%,transparent)}
+.circle {width:32px; height:32px; border-radius:50%; color:white; background:#1463ed}
+.circle svg {stroke-width:2.1}
+.circle:hover {background:#1256d0}
+.circle:disabled {background:var(--selected); color:var(--muted); cursor:default}
+#connect .hint {font-size:12px; margin-top:15px}
+#error:empty {display:none}
+#dashboard {display:flex; flex-direction:column; flex:1; min-height:0}
+#stream {flex:1; overflow:auto; min-height:0; padding:0 24px}
+#empty {min-height:100%}
+article,footer {max-width:840px; width:100%; margin:0 auto}
+article {padding:36px 0 40px}
+.question {display:flex; justify-content:flex-end; margin-bottom:32px}
+pre {font:15px/1.8 system-ui,sans-serif; white-space:pre-wrap; overflow-wrap:anywhere}
+#prompt {padding:10px 16px; border-radius:16px; background:var(--sidebar); max-width:85%}
+.reply {display:grid; grid-template-columns:28px minmax(0,1fr); gap:12px}
+.avatar {width:28px; height:28px; background:var(--tint); color:var(--blue)}
+.reply h2 {font-size:15px; line-height:28px; font-weight:600}
+#output {margin:6px 0 10px}
+.actions {gap:10px}
+.actions svg {width:16px; height:16px}
+#copyResult {margin-left:-7px}
+#stop {color:var(--danger); padding:0 8px}
+footer {width:min(calc(100% - 48px),840px); margin-bottom:22px}
+#notice {font-size:13px; text-align:center; margin:6px 0}
+#composer {padding:14px 12px 10px 16px}
+textarea {display:block; line-height:22px; height:40px; max-height:110px; resize:none; overflow:auto; padding-right:4px}
+.toolbar,.readonly {font-size:12.5px; color:var(--muted)}
+.toolbar {margin-top:6px}
+.toolbar svg:not(button svg),.readonly svg {width:16px; height:16px}
+.readonly {justify-content:center; padding:10px 0}
+@media(min-width:761px) {
+  .fold #sidebar {display:none}
+  .fold #expand {display:flex!important}
+  .fold main {margin-left:8px}
+}
+@media(max-width:760px) {
+  main {margin:0; border:none; border-radius:0}
+  header {height:52px; padding:0 10px}
+  #expand {display:flex!important}
+  #sidebar {position:fixed; inset:0 auto 0 0; background:var(--sidebar); z-index:5; visibility:hidden; width:min(85vw,300px)}
+  .open #sidebar {visibility:visible}
+  .open #shade {display:block!important; position:fixed; inset:0; background:#0005; height:100%; border-radius:0; z-index:4}
+  #metadata {top:54px}
+  #stream {padding:0 16px}
+  article {padding:24px 0}
+  footer {width:calc(100% - 24px); margin-bottom:max(12px,env(safe-area-inset-bottom))}
+  .center h2 {font-size:23px}
+  kbd {display:none}
+  #token,#draft {font-size:16px}
+}

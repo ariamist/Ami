@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Ami</title>
+  <link rel="stylesheet" href="/app.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="icons" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="mark" viewBox="0 0 32 32" fill="none" stroke="none">
+      <path fill="#1468ff" d="M1 26 14 4h7L8 26z"/>
+      <path fill="#52baff" d="M11 26 23 6l3.6 6.2L18 26z"/>
+      <path fill="#1468ff" d="m22 26 6-10 3 10z"/>
+    </symbol>
+    <symbol id="panel" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></symbol>
+    <symbol id="compose" viewBox="0 0 24 24"><path d="M12 4H6a3 3 0 0 0-3 3v11a3 3 0 0 0 3 3h11a3 3 0 0 0 3-3v-6M10 14l1-4 8-8 3 3-8 8-4 1Z"/></symbol>
+    <symbol id="magnify" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="filterIcon" viewBox="0 0 24 24"><path d="M3 6h18M6 12h12m-9 6h6"/></symbol>
+    <symbol id="reload" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></symbol>
+    <symbol id="duplicate" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v9q0 2 2 2"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></symbol>
+    <symbol id="theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/></symbol>
+    <symbol id="leave" viewBox="0 0 24 24"><path d="M11 4H5q-2 0-2 2v12q0 2 2 2h6M9 12h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="server" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h1m-1 9h1"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M12 2Q11 11 2 12q9 1 10 10 1-9 10-10-9-1-10-10Z"/></symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 5v2"/></symbol>
+    <symbol id="info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+    <symbol id="tick" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+  </svg>
+  <button id="shade" aria-label="关闭侧栏" tabindex="-1"></button>
+  <aside id="sidebar">
+    <div class="brand row">
+      <svg><use href="#mark"/></svg>Ami
+      <button id="collapse" type="button" title="收起侧栏" aria-label="收起侧栏"><svg><use href="#panel"/></svg></button>
+    </div>
+    <nav id="history" hidden>
+      <button id="new" class="nav"><svg><use href="#compose"/></svg>新建任务</button>
+      <label class="nav search"><svg><use href="#magnify"/></svg><input id="search" type="search" placeholder="搜索任务" aria-label="搜索任务"><kbd>⌘ K</kbd></label>
+      <div class="row label">
+        <span id="filterName">最近任务</span>
+        <label class="filter"><svg><use href="#filterIcon"/></svg>
+          <select id="filter" aria-label="筛选任务状态" title="筛选任务状态">
+            <option value="">全部状态</option><option value="WORKING">进行中</option>
+            <option value="COMPLETED">已完成</option><option value="FAILED">失败</option>
+            <option value="CANCELED">已取消</option>
+          </select>
+        </label>
+      </div>
+      <div id="list"></div>
+    </nav>
+    <div id="guest">
+      <div class="nav"><svg><use href="#server"/></svg>连接服务</div>
+    </div>
+    <div class="bottom">
+      <button class="nav" id="appearance"><svg><use href="#theme"/></svg>外观<span id="themeName"></span></button>
+      <div class="row account">
+        <span class="server"><svg><use href="#server"/></svg></span>
+        <div><div class="host"></div><span id="sync" role="status">未连接</span></div>
+        <button id="logout" title="断开连接" aria-label="断开连接" hidden><svg><use href="#leave"/></svg></button>
+      </div>
+    </div>
+  </aside>
+  <main>
+    <header class="row">
+      <button id="expand" aria-label="展开侧栏" title="展开侧栏"><svg><use href="#panel"/></svg></button>
+      <h1 id="title">连接服务</h1>
+      <div id="controls" class="row" hidden>
+        <span id="state" hidden></span>
+        <button id="refresh" title="刷新" aria-label="刷新"><svg><use href="#reload"/></svg></button>
+        <button id="more" title="任务详情" aria-label="任务详情" aria-expanded="false" hidden><svg><use href="#info"/></svg></button>
+      </div>
+    </header>
+    <div id="metadata" hidden>
+      <h2>任务详情</h2>
+      <p>任务 ID</p>
+      <div class="row"><code id="id"></code><button id="copy" title="复制 ID" aria-label="复制 ID"><svg><use href="#duplicate"/></svg></button></div>
+      <p>提交时间</p><div id="time"></div>
+    </div>
+    <div id="login" class="center">
+      <form id="connect">
+        <svg class="hero"><use href="#mark"/></svg>
+        <h2>连接到 Ami</h2>
+        <p class="host"></p>
+        <div class="field row">
+          <svg><use href="#lock"/></svg>
+          <input type="password" id="token" autocomplete="off" required aria-label="访问令牌" placeholder="输入访问令牌">
+          <button type="submit" class="circle" title="连接" aria-label="连接"><svg><use href="#arrow"/></svg></button>
+        </div>
+        <p id="error" role="alert"></p>
+        <p class="hint">可使用服务令牌或只读令牌，刷新页面后需重新连接。</p>
+      </form>
+    </div>
+    <div id="dashboard" hidden>
+      <div id="stream">
+        <div class="center" id="empty">
+          <svg class="hero"><use href="#mark"/></svg>
+          <h2 id="welcome"></h2>
+          <p id="guidance"></p>
+        </div>
+        <article id="detail" hidden>
+          <div class="question"><pre id="prompt"></pre></div>
+          <div class="reply">
+            <div class="avatar"><svg><use href="#spark"/></svg></div>
+            <div>
+              <h2>Ami</h2>
+              <pre id="output"></pre>
+              <div class="row actions">
+                <button id="copyResult" title="复制回复" aria-label="复制回复"><svg><use href="#duplicate"/></svg></button>
+                <span id="duration"></span>
+                <button id="stop" hidden>取消任务</button>
+              </div>
+            </div>
+          </div>
+        </article>
+      </div>
+      <footer>
+        <div id="notice" role="status"></div>
+        <form id="composer" hidden>
+          <textarea id="draft" rows="1" placeholder="向 Ami 委派一个独立任务" aria-label="任务内容"></textarea>
+          <div class="row toolbar">
+            <svg><use href="#server"/></svg><span id="mode"></span>
+            <button class="circle" type="submit" title="发送任务" aria-label="发送任务" disabled><svg><use href="#arrow"/></svg></button>
+          </div>
+        </form>
+        <div class="row readonly" id="readonly" hidden><svg><use href="#lock"/></svg>只读模式 · 在 Ariamist 中委派任务</div>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

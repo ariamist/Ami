@@ -1,0 +1,7 @@
+#pragma once
+#include <string_view>
+namespace web {
+constexpr std::string_view html = R"ami(@HTML@)ami";
+constexpr std::string_view css = R"ami(@CSS@)ami";
+constexpr std::string_view js = R"ami(@JS@)ami";
+}
