@@ -1,44 +1,44 @@
-# Ami 在 Rocky Linux 上运行
+# 在 Ubuntu、Fedora 和 Rocky Linux 上运行 Ami
 
-适用于 x86_64 主机，使用 systemd 和 Podman 4 或更新版本。应用、运行库和网页都已打包进镜像，部署时无需 HuxerUI SDK 或编译器。Ami 仅监听宿主机回环地址。镜像进程以 UID 65532 运行，使用宿主机网络以便访问本机模型，容器的数据库目录使用独立 Podman 卷。
+CI 覆盖 Ubuntu 24.04 / 26.04、Fedora 44 / 45、Rocky Linux 9 / 10。需要 x86_64、systemd 和 Podman 4 或更新版本。应用、运行库和网页都已打包进镜像，部署时无需 HuxerUI SDK 或编译器。Ami 仅监听宿主机回环地址。镜像进程以 UID 65532 运行，使用宿主机网络以便访问本机模型，容器的数据库目录使用独立 Podman 卷。
 
 ## 一键安装或升级
 
-在 Rocky Linux x86_64 服务器的终端执行以下命令。需要 curl、sudo 或 root 权限，以及能访问 GitHub Releases 的网络环境。如果已经是 root，可将 `sudo bash` 改为 `bash`。
+在 Ubuntu、Fedora 或 Rocky Linux x86_64 服务器的终端执行以下命令。需要 curl、sudo 或 root 权限，以及能访问 GitHub Releases 的网络环境。如果已经是 root，可将 `sudo bash` 改为 `bash`。
 
 ```bash
 curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
 ```
 
-安装器下载与脚本同一版本的镜像包，用脚本内置的 SHA-256 校验后解包，按需调用 dnf 安装依赖。安装无需填写模型信息。安装器自动生成管理、客户端和只读令牌，启动服务、设置开机自启，并检查本机 A2A 名片版本。该检查不消耗模型额度。
+安装器下载与脚本同一版本的镜像包，用脚本内置的 SHA-256 校验后解包，在 Ubuntu 上通过 apt-get 安装缺少的依赖，在 Fedora 和 Rocky Linux 上通过 dnf 安装。安装无需填写模型信息。安装器自动生成管理、客户端和只读令牌，启动服务、设置开机自启，并检查本机 A2A 名片版本。该检查不消耗模型额度。
 
 ```bash
 sudo systemctl status ami-podman --no-pager
-sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/rocky.env
+sudo grep -E '^AMI_(ADMIN_|VIEW_)?TOKEN=' /etc/ami/podman.env
 ```
 
-升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌，重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.1` 等具体标签路径。
+升级时重复执行一键安装命令。安装器保留原配置和数据卷，从 v0.1.0 升级时会自动补充独立的管理令牌。旧版已有的 `/etc/ami/rocky.env` 保留在原处，安装器会创建指向该文件的 `/etc/ami/podman.env` 符号链接。重启服务会中断执行中的任务，建议先等待任务完成。启动检查失败时会尝试恢复之前的 systemd 单元。要安装指定版本，将 URL 中的 `latest/download` 替换成 `download/v0.1.2` 等具体标签路径。
 
 ## 离线安装
 
-从[发布页](https://github.com/ariamist/Ami/releases)下载同一版本的 `ami-rocky-x86_64.tar.gz` 和 `SHA256SUMS`，上传至服务器。确保已安装 Podman 4+、openssl、curl、tar 和 gzip。
+从[发布页](https://github.com/ariamist/Ami/releases)下载同一版本的 `ami-linux-x86_64.tar.gz` 和 `SHA256SUMS`，上传至服务器。确保已安装 Podman 4+、openssl、curl、tar 和 gzip。
 
 ```bash
-grep '  ami-rocky-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
-tar -xzf ami-rocky-x86_64.tar.gz
-cd ami-rocky-x86_64
+grep '  ami-linux-x86_64.tar.gz$' SHA256SUMS | sha256sum -c -
+tar -xzf ami-linux-x86_64.tar.gz
+cd ami-linux-x86_64
 sudo bash install.sh
 ```
 
 ## 在网页上配置模型
 
-在自己的电脑上运行下列命令并保持连接。确保本地没有其他服务占用 8765。无需在 Rocky 防火墙开放 8765。
+在自己的电脑上运行下列命令并保持连接。确保本地没有其他服务占用 8765。无需在服务器防火墙开放 8765。
 
 ```bash
 ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server
 ```
 
-1. 在浏览器打开 http://127.0.0.1:8765，输入服务器上 `sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/rocky.env` 输出中等号后的值。尚未配置模型时会自动打开「模型供应商」。
+1. 在浏览器打开 http://127.0.0.1:8765，输入服务器上 `sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env` 输出中等号后的值。尚未配置模型时会自动打开「模型供应商」。
 2. 选择供应商预设，或点「自定义」填写 API 根地址。支持流式 OpenAI Chat Completions。远程模型使用 HTTPS，服务器本机 Ollama 可使用 `http://127.0.0.1:11434/v1`。
 3. 填入供应商 API 密钥，免鉴权服务可留空。点「获取模型」后选择模型，或直接填写模型 ID。「测试连接」会发送一条短消息，可能产生少量费用，测试不会出现在历史里。
 4. 点「保存并启用」。新任务立即使用选中的模型，正在执行的任务沿用原配置。以后可从侧栏或输入框下方的模型名打开设置，切换已保存的供应商。删除当前供应商后需要手动启用另一个。
@@ -53,7 +53,7 @@ ssh -o ExitOnForwardFailure=yes -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server
 
 ## 服务配置与维护
 
-`/etc/ami/rocky.env` 首次创建时权限为 0600。修改端口、访问令牌或域名时，每行填写一个 KEY=value，随后运行 `sudo systemctl restart ami-podman`。网页修改模型无需重启。
+`/etc/ami/podman.env` 首次创建时权限为 0600。修改端口、访问令牌或域名时，每行填写一个 KEY=value，随后运行 `sudo systemctl restart ami-podman`。网页修改模型无需重启。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -77,11 +77,11 @@ sudo systemctl disable --now ami-podman
 在干净的 Ubuntu 24.04 x86_64 环境中安装[构建依赖](../../README.md#构建和验证)、Podman、binutils、glib-networking、ca-certificates，并设置好 HUXERUI_HOME。以下命令在项目根目录执行。使用本地依赖时，请设置 AGENTKIT_SRC、JSON_SRC 指向对应源码目录。
 
 ```bash
-tag=v0.1.1
+tag=v0.1.2
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DAMI_VERSION="${tag#v}"
 cmake --build build --parallel 4
 ctest --test-dir build --output-on-failure
-deploy/rocky/package.sh "$tag" build
+deploy/linux/package.sh "$tag" build
 ```
 
 `dist/` 下会生成离线包、SHA256SUMS 和与标签绑定的在线安装器。在线安装器需要对应标签的 Release 已经发布。构建机的系统库和 CA 证书会进入镜像，请在干净的环境中打包。

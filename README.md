@@ -66,7 +66,7 @@ ctest --test-dir build --output-on-failure
 | 变量 | 说明 |
 | --- | --- |
 | AMI_TOKEN | 必填。Ariamist 的 Bearer 令牌，也可在网页委派和取消任务。可用 `openssl rand -hex 32` 生成 |
-| AMI_ADMIN_TOKEN | 管理网页模型配置，也可委派任务。Rocky 安装时自动生成。手动部署未设置时，AMI_TOKEN 同时具有管理权限 |
+| AMI_ADMIN_TOKEN | 管理网页模型配置，也可委派任务。使用一键安装器时自动生成。手动部署未设置时，AMI_TOKEN 同时具有管理权限 |
 | AMI_VIEW_TOKEN | 可选。另生成的网页只读令牌，无权调用 RPC |
 | AMI_MODEL_BASE_URL | 兼容旧版，可选。模型 API 根路径，例如 `https://api.openai.com/v1`，AgentKit 追加 `/chat/completions`。模型须支持 SSE 流式输出 |
 | AMI_MODEL | 兼容旧版，可选。上游服务提供的模型名 |
@@ -77,22 +77,24 @@ ctest --test-dir build --output-on-failure
 | AMI_WEB_ORIGIN | 可选。仅在跨域使用 Ariamist Web 客户端时填写其精确源地址。内置监视器及桌面客户端无需设置 |
 | AMI_DB | SQLite 文件路径，正式模式默认当前目录下的 ami.sqlite。每个文件只允许一个服务实例 |
 
-## Rocky Linux 一键部署
+## Ubuntu、Fedora 和 Rocky Linux 一键部署
 
-在 Rocky Linux x86_64 上安装或更新最新稳定版。服务使用 Podman 和 systemd，默认通过 SSH 隧道访问。安装无需填写模型信息，升级保留已有配置和历史。
+三种发行版使用同一个 x86_64 安装包。Ubuntu 使用 apt-get，Fedora 和 Rocky Linux 使用 dnf。服务使用 Podman 和 systemd，默认通过 SSH 隧道访问。安装无需填写模型信息，升级保留已有配置和历史。
 
 ```bash
 curl -fsSL https://github.com/ariamist/Ami/releases/latest/download/install.sh | sudo bash
-sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/rocky.env
+sudo grep '^AMI_ADMIN_TOKEN=' /etc/ami/podman.env
 ```
 
 在本地电脑运行 `ssh -N -L 127.0.0.1:8765:127.0.0.1:8765 user@server`，替换用户名与服务器地址。打开 http://127.0.0.1:8765 并用管理令牌[配置模型](#接入模型)。Ariamist 连接同一地址，使用 `AMI_TOKEN`。
 
-[下载 Release](https://github.com/ariamist/Ami/releases) · [查看安装脚本模板](deploy/rocky/bootstrap.sh.in) · [连接、离线安装及维护](deploy/rocky/README.md)
+[下载 Release](https://github.com/ariamist/Ami/releases) · [查看安装脚本模板](deploy/linux/bootstrap.sh.in) · [连接、离线安装及维护](deploy/linux/README.md)
 
 ## 发布新版本
 
-推送标签后，[GitHub Actions](.github/workflows/release.yml) 会在 Ubuntu 24.04 上构建、运行集成测试，打包并验证 systemd 首装和升级。全部通过后自动发布 GitHub Release，包含 `ami-rocky-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在新环境执行公开安装脚本，检查版本和初始配置。从 Actions 页面手动运行只构建和测试，不发布。
+[GitHub Actions](.github/workflows/release.yml) 在 main 推送、Pull Request、手动运行或推送标签时构建一次通用镜像。在 Ubuntu 24.04 运行器上原生运行集成测试、systemd 首装和升级，随后在六个独立发行版容器中启动 systemd，安装 Podman 并验证同一个包。矩阵覆盖 Ubuntu 24.04 / 26.04、Fedora 44 / 45、Rocky Linux 9 / 10。容器共享运行器内核，嵌套 Podman 使用 VFS，部署时沿用主机存储驱动。
+
+仅推送标签且全部测试通过后自动发布 GitHub Release，包含 `ami-linux-x86_64.tar.gz`、`install.sh` 和 `SHA256SUMS`。发布后会在新环境执行公开安装脚本，检查版本和初始配置。
 
 ```bash
 git tag -a v0.1.2 -m "Ami v0.1.2"

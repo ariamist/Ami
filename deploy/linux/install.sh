@@ -7,11 +7,12 @@ cd "$(dirname "$0")"
 sha256sum -c SHA256SUMS
 version=$(<VERSION)
 unit=ami-podman.service
-config=/etc/ami/rocky.env
-if ! command -v podman >/dev/null || ! command -v openssl >/dev/null || ! command -v curl >/dev/null; then
-  dnf install -y podman openssl
-  command -v curl >/dev/null || dnf install -y curl
-fi
+config=/etc/ami/podman.env
+. ./dependencies.sh
+ami_require podman openssl curl
+read -r _ _ podman_version _ <<<"$(podman --version)"
+major=${podman_version%%.*}
+[[ $major =~ ^[0-9]+$ && $major -ge 4 ]] || { echo '需要 Podman 4 或更高版本。' >&2; exit 1; }
 podman load -i ami.tar
 podman run --pull=never --rm --network=none "localhost/ami-agent:$version" --help >/dev/null
 
@@ -19,6 +20,10 @@ umask 077
 mkdir -p /etc/ami
 tmp=$(mktemp -d /etc/ami/.install.XXXXXX)
 trap 'rm -rf "$tmp"' EXIT
+# Keep the v0.1.0/v0.1.1 file in place, including for rollback to the old unit.
+legacy=/etc/ami/rocky.env
+if [[ -f $legacy && ! -e $config ]]; then ln -s rocky.env "$config"; fi
+if [[ $config -ef $legacy ]]; then config=$legacy; fi
 if [[ ! -e $config ]]; then
   client=$(openssl rand -hex 32)
   viewer=$(openssl rand -hex 32)

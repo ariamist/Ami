@@ -2,7 +2,9 @@ name: Ami Release
 
 on:
   push:
+    branches: [main]
     tags: ['**']
+  pull_request:
   workflow_dispatch:
 
 permissions:
@@ -14,7 +16,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build and verify Rocky Linux x86_64
+    name: Build Linux x86_64 and verify native Ubuntu
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -62,48 +64,60 @@ jobs:
           ctest --test-dir build --output-on-failure
       - name: Package and test systemd installation
         run: |
-          sudo env HUXERUI_HOME="$HUXERUI_HOME" bash deploy/rocky/package.sh "$AMI_TAG"
+          sudo env HUXERUI_HOME="$HUXERUI_HOME" bash deploy/linux/package.sh "$AMI_TAG"
           (cd dist && sha256sum -c SHA256SUMS)
           bash -n dist/install.sh
-          tar -xzf dist/ami-rocky-x86_64.tar.gz -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/ami-rocky-x86_64"
-          sudo bash install.sh </dev/null
-          if sudo grep -q '^AMI_MODEL' /etc/ami/rocky.env; then exit 1; fi
-          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/rocky.env)
-          test -n "$admin"
-          api=http://127.0.0.1:8765/api
-          auth="Authorization: Bearer $admin"
-          curl -fsS -H "$auth" "$api/tasks" | jq -e '.configured == false and .canConfigure'
-          curl -fsS -H "$auth" -H 'Content-Type: application/json' "$api/providers" \
-            -d '{"action":"save","baseUrl":"http://127.0.0.1:11434/v1","name":"local","model":"test"}' | jq -e '.active != ""'
-          sudo cp /etc/ami/rocky.env /etc/ami/before.env
-          sudo bash install.sh
-          sudo cmp /etc/ami/before.env /etc/ami/rocky.env
-          curl -fsS -H "$auth" "$api/tasks" | jq -e '.configured and .model == "test"'
-          sudo sed -i '/^AMI_ADMIN_TOKEN=/d' /etc/ami/rocky.env
-          sudo bash install.sh </dev/null
-          sudo grep -q '^AMI_ADMIN_TOKEN=.' /etc/ami/rocky.env
-          diff <(sudo grep -vE '^(AMI_ADMIN_TOKEN=|$)' /etc/ami/before.env) <(sudo grep -vE '^(AMI_ADMIN_TOKEN=|$)' /etc/ami/rocky.env)
-          sudo systemctl is-enabled ami-podman
-          sudo systemctl is-active ami-podman
-          sudo systemctl disable --now ami-podman
-      - name: Service diagnostics
-        if: failure()
-        run: sudo journalctl -u ami-podman -n 60 --no-pager
+          tar -xzf dist/ami-linux-x86_64.tar.gz -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ami-linux-x86_64"
+          sudo bash "$GITHUB_WORKSPACE/tests/install.sh"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: rocky-x86_64
+          name: linux-x86_64
           path: |
-            dist/ami-rocky-x86_64.tar.gz
+            dist/ami-linux-x86_64.tar.gz
             dist/install.sh
             dist/SHA256SUMS
           if-no-files-found: error
           retention-days: 7
 
+  install:
+    name: Install on ${{ matrix.distro }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - distro: Ubuntu 24.04
+            image: docker.io/library/ubuntu:24.04
+          - distro: Ubuntu 26.04
+            image: docker.io/library/ubuntu:26.04
+          - distro: Fedora 44
+            image: docker.io/library/fedora:44
+          - distro: Fedora 45
+            image: docker.io/library/fedora:45
+          - distro: Rocky Linux 9
+            image: quay.io/rockylinux/rockylinux:9
+          - distro: Rocky Linux 10
+            image: quay.io/rockylinux/rockylinux:10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x86_64
+          path: dist
+      - name: Verify package, install dependencies and exercise systemd upgrades
+        run: |
+          (cd dist && sha256sum -c SHA256SUMS)
+          bash tests/distro.sh "${{ matrix.image }}"
+
   publish:
     name: Publish GitHub Release
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: build
+    needs: [build, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -111,7 +125,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: rocky-x86_64
+          name: linux-x86_64
       - name: Publish verified assets
         env:
           GH_TOKEN: ${{ github.token }}
@@ -126,7 +140,7 @@ jobs:
           flags=()
           if [[ $tag == *-* ]]; then flags+=(--prerelease); fi
           cat > notes.md <<NOTES
-          Rocky Linux x86_64 · Podman + systemd
+          Ubuntu / Fedora / Rocky Linux x86_64 · Podman + systemd
 
           一键安装或升级，安装无需填写模型信息。启动后用 AMI_ADMIN_TOKEN 登录网页，在「模型供应商」中配置、测试并启用模型。升级保留令牌、模型配置和任务记录。
 
@@ -134,14 +148,14 @@ jobs:
           curl -fsSL https://github.com/$GH_REPO/releases/download/$tag/install.sh | sudo bash
           ~~~
 
-          [安装与远程连接说明](https://github.com/$GH_REPO/blob/$tag/deploy/rocky/README.md)
+          [安装与远程连接说明](https://github.com/$GH_REPO/blob/$tag/deploy/linux/README.md)
           NOTES
           if gh release view "$tag" >/dev/null 2>&1; then
-            gh release upload "$tag" --clobber ami-rocky-x86_64.tar.gz install.sh SHA256SUMS
+            gh release upload "$tag" --clobber ami-linux-x86_64.tar.gz install.sh SHA256SUMS
             gh release edit "$tag" --draft=false
           else
             gh release create "$tag" --verify-tag --title "Ami $tag" --notes-file notes.md \
-              "${flags[@]}" ami-rocky-x86_64.tar.gz install.sh SHA256SUMS
+              "${flags[@]}" ami-linux-x86_64.tar.gz install.sh SHA256SUMS
           fi
 
   verify-installer:
@@ -153,16 +167,12 @@ jobs:
     steps:
       - name: Install from the published tag without model credentials
         run: |
-          if ! command -v podman >/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y podman
-          fi
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
           set -o pipefail
           curl --proto '=https' --proto-redir '=https' -fsSL --retry 5 --retry-all-errors "$url/install.sh" | sudo bash
           sudo systemctl is-active ami-podman
           curl -fsS http://127.0.0.1:8765/.well-known/agent-card.json | jq -e --arg v "${GITHUB_REF_NAME#v}" '.version == $v'
-          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/rocky.env)
+          admin=$(sudo sed -n 's/^AMI_ADMIN_TOKEN=//p' /etc/ami/podman.env)
           curl -fsS -H "Authorization: Bearer $admin" http://127.0.0.1:8765/api/providers |
             jq -e '.active == "" and .providers == []'
           sudo systemctl disable --now ami-podman

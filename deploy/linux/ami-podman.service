@@ -9,7 +9,7 @@ Type=simple
 RuntimeDirectory=ami-podman
 ExecStart=/usr/bin/podman run --cidfile=%t/ami-podman/ctr-id --pull=never \
     --network=host --read-only --cap-drop=ALL --security-opt=no-new-privileges \
-    --env-file=/etc/ami/rocky.env -v ami-agent-data:/data:Z,U,nocopy localhost/ami-agent:@VERSION@
+    --env-file=/etc/ami/podman.env -v ami-agent-data:/data:Z,U,nocopy localhost/ami-agent:@VERSION@
 ExecStop=/usr/bin/podman stop --ignore --time 15 --cidfile=%t/ami-podman/ctr-id
 ExecStopPost=-/usr/bin/podman rm --force --ignore --cidfile=%t/ami-podman/ctr-id
 Restart=on-failure

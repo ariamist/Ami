@@ -10,22 +10,23 @@ export AGENTKIT_SRC=${AGENTKIT_SRC:-$build/_deps/agentkit-src}
 export JSON_SRC=${JSON_SRC:-$build/_deps/nlohmann_json-src}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-name=ami-rocky-x86_64
+name=ami-linux-x86_64
 bundle="$work/$name"
 image="localhost/ami-agent:$version"
 mkdir -p "$bundle" dist
 
-deploy/rocky/stage.sh "$build/ami" "$work/runtime"
-podman build --network=none -t "$image" -f deploy/rocky/Containerfile "$work/runtime"
+deploy/linux/stage.sh "$build/ami" "$work/runtime"
+podman build --network=none -t "$image" -f deploy/linux/Containerfile "$work/runtime"
 podman run --pull=never --network=none --rm "$image" --help
 podman save --format docker-archive -o "$bundle/ami.tar" "$image"
-sed "s/@VERSION@/$version/g" deploy/rocky/ami-podman.service > "$bundle/ami-podman.service"
-cp deploy/rocky/{install.sh,README.md} deploy/Caddyfile LICENSE "$bundle/"
+sed "s/@VERSION@/$version/g" deploy/linux/ami-podman.service > "$bundle/ami-podman.service"
+cp deploy/linux/{install.sh,dependencies.sh,README.md} deploy/Caddyfile LICENSE "$bundle/"
 printf '%s\n' "$version" > "$bundle/VERSION"
-(cd "$bundle" && sha256sum ami.tar ami-podman.service install.sh Caddyfile README.md LICENSE VERSION > SHA256SUMS)
+(cd "$bundle" && sha256sum ami.tar ami-podman.service install.sh dependencies.sh Caddyfile README.md LICENSE VERSION > SHA256SUMS)
 
 tar -C "$work" -czf "dist/$name.tar.gz" "$name"
 digest=$(sha256sum "dist/$name.tar.gz" | cut -d' ' -f1)
-sed -e "s/@TAG@/$tag/g" -e "s/@SHA256@/$digest/g" deploy/rocky/bootstrap.sh.in > dist/install.sh
+sed -e '/^# @DEPENDENCIES@$/r deploy/linux/dependencies.sh' -e '/^# @DEPENDENCIES@$/d' \
+    -e "s/@TAG@/$tag/g" -e "s/@SHA256@/$digest/g" deploy/linux/bootstrap.sh.in > dist/install.sh
 chmod +x dist/install.sh
 (cd dist && sha256sum "$name.tar.gz" install.sh > SHA256SUMS)
